@@ -110,19 +110,27 @@ approximates the font with the platform's sans-serif.
 
 *Oskel: Design UI* opens a designer beside the file: a palette of widget kinds,
 the canvas, the widget tree and a toolbar (`Label`, `Add`, `Delete`, `Up`,
-`Down`, **Export to Oskel**).
+`Down`, `Duplicate`, **Export to Oskel**).
 
 Every edit writes the program `src/ui-design.js` generates, runs it with
 `--dump` and paints what it printed -- so the canvas is the real `std.ui`
 layout, not a second layout engine, and the exported file builds the same tree.
-The palette covers thirteen leaves (`Text`, `Button`, `Checkbox`, `TextField`,
+The palette covers seventeen leaves (`Text`, `Button`, `Checkbox`, `TextField`,
 `Switch`, `Slider`, `ProgressBar`, `Link`, `Badge`, `Avatar`, `Divider`,
-`Spinner`, `Spacer`) and the two containers (`Column`, `Row`). The `Label`
-field renames the selected text-bearing widget (Enter applies); `Add` appends
-the selected palette kind to the selected container (or to its parent, when a
-leaf is selected); `Delete` refuses the root; a click on the canvas or a tree
-row selects the widget and the inspector shows its kind, its label and the
-frame the program gave it.
+`Spinner`, `Chip`, `Alert`, `Skeleton`, `EmptyState`, `Spacer`) and four
+containers (`Column`, `Row`, `Card`, `Panel`). A `Card` and a `Panel` hold one
+child: `Add` replaces it, and `Delete` keeps it. The `Label` field renames the
+selected text-bearing widget (Enter applies); `Add` appends the selected palette
+kind to the selected container (or to its parent, when a leaf is selected);
+`Delete` refuses the root and a single-child container's only child;
+`Duplicate` inserts a deep copy after the selected widget. A click on the
+canvas or a tree row selects the widget and the inspector shows its kind, its
+label, its state and the frame the program gave it. A click on a `Checkbox`,
+`Switch` or `Chip` toggles it and a click on a `Slider` sets its value from the
+pointer, so the canvas repaints through the generated program. The export
+carries that state in a `content()`/`rebuild()` pair: a callback stores the new
+value, rebuilds the tree from `content()` and lays it out again, so a window
+loop re-renders it.
 
 **Export to Oskel** writes `<name>-ui.oskl` beside the source (then
 `<name>-ui-2.oskl`, ...), so it never overwrites a file you edited, and opens
