@@ -18,6 +18,7 @@ const vscode = require('vscode');
 const path = require('path');
 const { execFile } = require('child_process');
 const { parseDiagnostics, messageForFailure } = require('./src/diagnostics.js');
+const uiPreview = require('./src/ui-preview.js');
 const { SaveGuard } = require('./src/save-guard.js');
 const { LspClient, resolveLspBinary } = require('./src/lsp-client.js');
 
@@ -205,6 +206,107 @@ function checkActiveFile() {
   return checkSafely(editor && editor.document);
 }
 
+// One preview panel per file. Re-running the preview of an open panel paints the
+// new dump into the panel the user already has instead of stacking tabs.
+const previewPanels = new Map();
+
+// Runs the program with `--dump`, the convention every UI example follows: the
+// program prints its viewport, its background, its display list and its widget
+// tree, so the preview paints what the file lays out instead of guessing it.
+function runDump(binary, file) {
+  return new Promise((resolve, reject) => {
+    execFile(
+      binary,
+      [file, '--dump'],
+      {
+        cwd: path.dirname(file),
+        timeout: CHECK_TIMEOUT_MS,
+        maxBuffer: 64 * 1024 * 1024,
+        windowsHide: true,
+      },
+      (error, stdout, stderr) => {
+        if (error) {
+          if (error.code === 'ENOENT') {
+            reject(new Error(`cannot run '${binary}'`));
+            return;
+          }
+          const first = String(stderr || '').trim().split('\n')[0];
+          reject(new Error(first || error.message));
+          return;
+        }
+        resolve(stdout);
+      }
+    );
+  });
+}
+
+function paintPreview(state) {
+  state.panel.webview.html = uiPreview.renderHtml(state.dump, state.selected, {
+    nonce: Math.random().toString(36).slice(2),
+  });
+}
+
+async function previewDocument(document) {
+  if (!document || document.languageId !== LANGUAGE) {
+    vscode.window.showErrorMessage('Oskel: open an Oskel file to preview its UI.');
+    return;
+  }
+  const file = document.uri.fsPath;
+  await document.save();
+  let dump;
+  try {
+    dump = uiPreview.parseDump(await runDump(resolveBinary(), file));
+  } catch (error) {
+    vscode.window.showErrorMessage(`Oskel: no UI preview: ${error.message}`);
+    return;
+  }
+  const open = previewPanels.get(file);
+  if (open) {
+    open.dump = dump;
+    open.selected = null;
+    paintPreview(open);
+    open.panel.reveal();
+    return;
+  }
+  const panel = vscode.window.createWebviewPanel(
+    'oskel.uiPreview',
+    `Oskel UI: ${path.basename(file)}`,
+    vscode.ViewColumn.Beside,
+    { enableScripts: true, retainContextWhenHidden: true }
+  );
+  const state = { panel, dump, selected: null };
+  previewPanels.set(file, state);
+  panel.onDidDispose(() => previewPanels.delete(file));
+  // A click answers coordinates in the dump's own space; the page swaps in the
+  // new paint instead of reloading, so the scroll position survives a selection.
+  panel.webview.onDidReceiveMessage((message) => {
+    if (!message) return;
+    let node = null;
+    if (message.type === 'select') {
+      node = uiPreview.hitTest(state.dump.tree, message.x, message.y);
+    } else if (message.type === 'selectPath') {
+      node = uiPreview.nodeAtPath(state.dump, message.path);
+    } else {
+      return;
+    }
+    state.selected = node;
+    panel.webview.postMessage({
+      type: 'render',
+      svg: uiPreview.renderSvg(state.dump, node),
+      tree: uiPreview.renderTree(state.dump, node),
+      inspector: uiPreview.inspector(node, state.dump.commands),
+    });
+  });
+  paintPreview(state);
+}
+
+function previewUi() {
+  const editor = vscode.window.activeTextEditor;
+  return previewDocument(editor && editor.document).catch((error) => {
+    vscode.window.showErrorMessage(`Oskel: the UI preview failed (${error.message}).`);
+  });
+}
+
 function activate(context) {
   collection = vscode.languages.createDiagnosticCollection(LANGUAGE);
   context.subscriptions.push(collection);
@@ -228,6 +330,7 @@ function activate(context) {
     }),
 
     vscode.commands.registerCommand('oskel.checkFile', checkActiveFile),
+    vscode.commands.registerCommand('oskel.previewUi', previewUi),
     vscode.commands.registerCommand('oskel.clearDiagnostics', () => collection.clear()),
     vscode.commands.registerCommand('oskel.startLanguageServer', startLanguageServer)
   );

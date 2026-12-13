@@ -253,3 +253,55 @@ test('deactivate disposes without throwing', { skip }, async () => {
   for (const entry of subscriptions) assert.strictEqual(typeof entry.dispose, 'function');
   extension.deactivate();
 });
+
+test('Preview UI paints the dump the program prints', { skip }, async () => {
+  const dir = tempDir();
+  const file = path.join(dir, 'ui.oskl');
+  fs.copyFileSync(path.join(__dirname, 'fixtures', 'ui_preview.oskl'), file);
+  const { vscode, state, command } = boot({});
+
+  vscode.window.activeTextEditor = { document: documentFor(file) };
+  await command('oskel.previewUi')();
+
+  assert.strictEqual(state.panels.length, 1);
+  const [panel] = state.panels;
+  assert.strictEqual(panel.viewType, 'oskel.uiPreview');
+  assert.match(panel.webview.html, /<svg/);
+  assert.match(panel.webview.html, /Press/);
+  assert.match(panel.webview.html, /data-path="2"/);
+
+  // A click answers the widget under the point, and the page swaps in the new
+  // paint instead of reloading.
+  panel.handler({ type: 'select', x: 10, y: 100 });
+  assert.strictEqual(panel.posted.length, 1);
+  const render = panel.posted[0];
+  assert.strictEqual(render.type, 'render');
+  assert.match(render.inspector, /^Button/);
+  assert.match(render.inspector, /"Press"/);
+  assert.match(render.svg, /stroke="#2d7ff9"/);
+
+  // A tree row selects the same way, by path.
+  panel.handler({ type: 'selectPath', path: '0' });
+  assert.match(panel.posted[1].inspector, /^Text/);
+
+  // A second preview of the same file repaints the open panel.
+  await command('oskel.previewUi')();
+  assert.strictEqual(state.panels.length, 1);
+  assert.strictEqual(panel.revealed, true);
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test('Preview UI reports a file it cannot run', { skip }, async () => {
+  const dir = tempDir();
+  const file = path.join(dir, 'bad.oskl');
+  fs.writeFileSync(file, 'fn main(): void {\n  print(nope);\n}\n');
+  const { vscode, state, command } = boot({});
+
+  vscode.window.activeTextEditor = { document: documentFor(file) };
+  await command('oskel.previewUi')();
+
+  assert.strictEqual(state.panels.length, 0);
+  assert.strictEqual(state.messages.length, 1);
+  assert.match(state.messages[0].message, /no UI preview/);
+  fs.rmSync(dir, { recursive: true, force: true });
+});
