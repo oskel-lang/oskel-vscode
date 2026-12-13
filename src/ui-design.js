@@ -11,8 +11,13 @@
 
 const preview = require('./ui-preview.js');
 
-const KINDS = ['Text', 'Button', 'Checkbox', 'TextField', 'Spacer', 'Column', 'Row'];
+const KINDS = [
+  'Text', 'Button', 'Checkbox', 'TextField', 'Switch', 'Slider',
+  'ProgressBar', 'Link', 'Badge', 'Avatar', 'Divider', 'Spinner',
+  'Spacer', 'Column', 'Row',
+];
 const CONTAINERS = ['Column', 'Row'];
+const TEXT_KINDS = ['Text', 'Button', 'Checkbox', 'TextField', 'Switch', 'Link', 'Badge', 'Avatar'];
 
 /** A widget: its kind, the label a leaf shows and its children. */
 function widget(kind, text) {
@@ -25,6 +30,18 @@ function kinds() {
 
 function acceptsChildren(kind) {
   return CONTAINERS.includes(kind);
+}
+
+/** Whether `kind` shows a text label the designer can edit. */
+function hasText(kind) {
+  return TEXT_KINDS.includes(kind);
+}
+
+/** Replaces the label of a text-bearing widget; a label-less kind is refused. */
+function setText(node, text) {
+  if (!node || !hasText(node.kind)) return false;
+  node.text = text === null || text === undefined ? '' : String(text);
+  return true;
 }
 
 /** A new design: a column with a label and a button, so the canvas has content. */
@@ -45,6 +62,14 @@ function defaultText(kind) {
       return 'Checkbox';
     case 'TextField':
       return 'Placeholder';
+    case 'Switch':
+      return 'Switch';
+    case 'Link':
+      return 'Link';
+    case 'Badge':
+      return 'Badge';
+    case 'Avatar':
+      return 'Avatar';
     default:
       return null;
   }
@@ -113,6 +138,22 @@ function expression(node, indent) {
       return `ui.Checkbox(${quote(node.text)}, false, (checked: bool) => { })`;
     case 'TextField':
       return `ui.TextField("", ${quote(node.text)}, (value: string) => { })`;
+    case 'Switch':
+      return `ui.Switch(${quote(node.text)}, false, (checked: bool) => { })`;
+    case 'Slider':
+      return 'ui.Slider(0, 100, 50, (value: int) => { })';
+    case 'ProgressBar':
+      return 'ui.ProgressBar(50, 100)';
+    case 'Link':
+      return `ui.Link(${quote(node.text)}, () => { })`;
+    case 'Badge':
+      return `ui.Badge(${quote(node.text)})`;
+    case 'Avatar':
+      return `ui.Avatar(${quote(node.text)})`;
+    case 'Divider':
+      return 'ui.Divider()';
+    case 'Spinner':
+      return 'ui.Spinner()';
     case 'Spacer':
       return 'ui.Spacer(8)';
     default:
@@ -235,6 +276,8 @@ function renderDesignHtml(state) {
     const mark = kind === state.kind ? ' sel' : '';
     return `<button class="chip${mark}" data-kind="${kind}">${kind}</button>`;
   }).join('');
+  const editable = !!(state.selected && hasText(state.selected.kind));
+  const labelValue = editable ? preview.escapeXml(state.selected.text || '') : '';
   return `<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -246,6 +289,8 @@ function renderDesignHtml(state) {
   .chip { background: #2d2d2d; color: #ddd; border: 1px solid #444; border-radius: 10px; padding: 2px 10px; cursor: pointer; }
   .chip.sel { background: #094771; border-color: #2d7ff9; }
   button.action { background: #2d2d2d; color: #ddd; border: 1px solid #444; border-radius: 3px; padding: 3px 10px; cursor: pointer; }
+  #label { background: #1e1e1e; color: #ddd; border: 1px solid #444; border-radius: 3px; padding: 3px 6px; width: 140px; }
+  #label:disabled { opacity: .5; }
   #status { margin-left: auto; color: #9cdcfe; }
   #main { flex: 1; display: flex; min-height: 0; }
   #svgwrap { flex: 1; overflow: auto; padding: 8px; }
@@ -260,6 +305,7 @@ function renderDesignHtml(state) {
 </head>
 <body>
 <div id="toolbar"><span id="palette">${palette}</span>
+  <label>Label <input id="label" value="${labelValue}"${editable ? '' : ' disabled'}></label>
   <button class="action" id="add">Add</button>
   <button class="action" id="delete">Delete</button>
   <button class="action" id="up">Up</button>
@@ -283,6 +329,15 @@ function renderDesignHtml(state) {
     kind = chip.dataset.kind;
     for (const other of document.querySelectorAll('[data-kind]')) {
       other.classList.toggle('sel', other === chip);
+    }
+  });
+  const labelInput = document.getElementById('label');
+  const applyLabel = () => post({ type: 'setText', text: labelInput.value });
+  labelInput.addEventListener('change', applyLabel);
+  labelInput.addEventListener('keydown', (event) => {
+    if (event.key === 'Enter') {
+      event.preventDefault();
+      applyLabel();
     }
   });
   document.getElementById('add').addEventListener('click', () => post({ type: 'add', kind }));
@@ -312,6 +367,8 @@ function renderDesignHtml(state) {
       document.getElementById('svg').innerHTML = message.svg;
       document.getElementById('tree').innerHTML = message.tree;
       document.getElementById('inspector').textContent = message.inspector;
+      labelInput.disabled = !message.textEnabled;
+      labelInput.value = message.textEnabled ? (message.text || '') : '';
       if (message.status !== undefined) document.getElementById('status').textContent = message.status;
     } else if (message.type === 'status') {
       document.getElementById('status').textContent = message.status;
@@ -325,6 +382,8 @@ function renderDesignHtml(state) {
 module.exports = {
   kinds,
   acceptsChildren,
+  hasText,
+  setText,
   root,
   add,
   parentOf,

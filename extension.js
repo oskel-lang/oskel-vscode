@@ -331,11 +331,14 @@ function designWidgetAt(state, pathText) {
 }
 
 function designMessage(state, status) {
+  const editable = !!(state.selected && uiDesign.hasText(state.selected.kind));
   return {
     type: 'render',
     svg: uiPreview.renderSvg(state.dump, state.dumpNode),
     tree: uiDesign.designTree(state.root, state.selectedPath),
     inspector: uiDesign.inspectorFor(state.selected, state.dumpNode),
+    text: editable ? state.selected.text : '',
+    textEnabled: editable,
     status: status === undefined ? state.status : status,
   };
 }
@@ -427,6 +430,12 @@ async function designDocument(document) {
       case 'move': {
         uiDesign.move(state.root, state.selected, Number(message.delta) || 0);
         await designRender(state);
+        break;
+      }
+      case 'setText': {
+        if (uiDesign.setText(state.selected, message.text)) {
+          await designRender(state);
+        }
         break;
       }
       case 'selectPath': {

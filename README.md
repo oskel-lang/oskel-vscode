@@ -109,16 +109,20 @@ approximates the font with the platform's sans-serif.
 ### UI designer
 
 *Oskel: Design UI* opens a designer beside the file: a palette of widget kinds,
-the canvas, the widget tree and a toolbar (`Add`, `Delete`, `Up`, `Down`,
-**Export to Oskel**).
+the canvas, the widget tree and a toolbar (`Label`, `Add`, `Delete`, `Up`,
+`Down`, **Export to Oskel**).
 
 Every edit writes the program `src/ui-design.js` generates, runs it with
 `--dump` and paints what it printed -- so the canvas is the real `std.ui`
 layout, not a second layout engine, and the exported file builds the same tree.
-`Add` appends the selected palette kind to the selected container (or to its
-parent, when a leaf is selected); `Delete` refuses the root; a click on the
-canvas or a tree row selects the widget and the inspector shows its kind, its
-label and the frame the program gave it.
+The palette covers thirteen leaves (`Text`, `Button`, `Checkbox`, `TextField`,
+`Switch`, `Slider`, `ProgressBar`, `Link`, `Badge`, `Avatar`, `Divider`,
+`Spinner`, `Spacer`) and the two containers (`Column`, `Row`). The `Label`
+field renames the selected text-bearing widget (Enter applies); `Add` appends
+the selected palette kind to the selected container (or to its parent, when a
+leaf is selected); `Delete` refuses the root; a click on the canvas or a tree
+row selects the widget and the inspector shows its kind, its label and the
+frame the program gave it.
 
 **Export to Oskel** writes `<name>-ui.oskl` beside the source (then
 `<name>-ui-2.oskl`, ...), so it never overwrites a file you edited, and opens

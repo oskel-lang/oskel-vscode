@@ -57,6 +57,19 @@ test('the palette appends, removes and reorders', () => {
   assert.strictEqual(root.children.length, 2);
 });
 
+test('only a text-bearing widget takes a label', () => {
+  const root = design.root();
+  const text = root.children[0];
+  assert.strictEqual(design.hasText('Text'), true);
+  assert.strictEqual(design.hasText('Switch'), true);
+  assert.strictEqual(design.hasText('Divider'), false);
+  assert.strictEqual(design.hasText('Slider'), false);
+  assert.strictEqual(design.setText(text, 'Hello'), true);
+  assert.strictEqual(text.text, 'Hello');
+  assert.strictEqual(design.setText(root, 'x'), false);
+  assert.strictEqual(design.setText(null, 'x'), false);
+});
+
 test('the program escapes a quote in a label', () => {
   const root = design.root();
   root.children[0].text = 'He said "hi"';
@@ -140,6 +153,8 @@ test('the page carries the palette, the toolbar and the CSP', () => {
   assert.match(html, /id="add"/);
   assert.match(html, /id="delete"/);
   assert.match(html, /id="export"/);
+  assert.match(html, /id="label"/);
+  assert.match(html, /type: 'setText'/);
   assert.match(html, /script-src 'nonce-n1'/);
   assert.match(html, /viewBox="0 0 320 200"/);
   assert.match(html, /type: 'add'/);
@@ -148,8 +163,9 @@ test('the page carries the palette, the toolbar and the CSP', () => {
 test('the generated program builds the tree the designer holds', { skip }, async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'oskel-design-'));
   const root = design.root();
-  design.add(root, 'Checkbox');
-  design.add(root, 'Row');
+  for (const kind of ['Checkbox', 'Switch', 'Slider', 'ProgressBar', 'Link', 'Badge', 'Avatar', 'Divider', 'Spinner', 'Row']) {
+    design.add(root, kind);
+  }
   const file = path.join(dir, 'design.oskl');
   fs.writeFileSync(file, design.toOskel(root, 320, 200));
 
