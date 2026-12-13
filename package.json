@@ -81,6 +81,11 @@
         "category": "Oskel"
       },
       {
+        "command": "oskel.designUi",
+        "title": "Design UI",
+        "category": "Oskel"
+      },
+      {
         "command": "oskel.clearDiagnostics",
         "title": "Clear diagnostics",
         "category": "Oskel"
@@ -102,6 +107,10 @@
           "when": "editorLangId == oskel"
         },
         {
+          "command": "oskel.designUi",
+          "when": "editorLangId == oskel"
+        },
+        {
           "command": "oskel.clearDiagnostics",
           "when": "editorLangId == oskel"
         },
@@ -113,6 +122,11 @@
       "editor/context": [
         {
           "command": "oskel.previewUi",
+          "when": "editorLangId == oskel",
+          "group": "navigation"
+        },
+        {
+          "command": "oskel.designUi",
           "when": "editorLangId == oskel",
           "group": "navigation"
         }

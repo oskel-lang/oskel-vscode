@@ -145,6 +145,10 @@ function makeVscode() {
         state.messages.push({ kind: 'info', message });
         return Promise.resolve(undefined);
       },
+      showTextDocument(document) {
+        state.shown = document;
+        return Promise.resolve(undefined);
+      },
       createWebviewPanel(viewType, title, column, options) {
         const panel = {
           viewType,
@@ -211,6 +215,10 @@ function makeVscode() {
       onDidChangeConfiguration(fn) {
         state.handlers.config = fn;
         return { dispose() {} };
+      },
+      openTextDocument(file) {
+        state.opened = file;
+        return Promise.resolve({ uri: { fsPath: file }, getText: () => '' });
       },
     },
     languages: {
