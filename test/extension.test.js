@@ -330,14 +330,28 @@ test('Design UI edits a design and exports a program that compiles', { skip }, a
   assert.match(render.tree, /Checkbox {2}&quot;Checkbox&quot;/);
   assert.match(render.svg, /<rect/);
 
-  // Selecting the new row inspects it, and the move reorders it.
+  // Selecting the new row inspects it, and a canvas click toggles it.
   await panel.handler({ type: 'selectPath', path: '2' });
   render = panel.posted[panel.posted.length - 1];
   assert.match(render.inspector, /^Checkbox/);
+  const frame = render.inspector.match(/frame {2}(\d+), (\d+) {2}(\d+) x (\d+)/);
+  await panel.handler({
+    type: 'select',
+    x: Number(frame[1]) + Math.floor(Number(frame[3]) / 2),
+    y: Number(frame[2]) + Math.floor(Number(frame[4]) / 2),
+  });
+  render = panel.posted[panel.posted.length - 1];
+  assert.match(render.inspector, /^Checkbox/);
+  assert.match(render.inspector, /checked {2}true/);
+
+  // The move reorders it, and duplicate inserts a copy after it.
   await panel.handler({ type: 'move', delta: -1 });
   render = panel.posted[panel.posted.length - 1];
   const rows = [...render.tree.matchAll(/data-path="(\d)"/g)].map((match) => match[1]);
   assert.deepStrictEqual(rows, ['0', '1', '2']);
+  await panel.handler({ type: 'duplicate' });
+  render = panel.posted[panel.posted.length - 1];
+  assert.strictEqual((render.tree.match(/Checkbox {2}&quot;Checkbox&quot;/g) || []).length, 2);
 
   // A click on the canvas selects the widget under the point.
   await panel.handler({ type: 'select', x: 10, y: 100 });

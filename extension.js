@@ -408,11 +408,16 @@ async function designDocument(document) {
     if (!message) return;
     switch (message.type) {
       case 'add': {
-        const parent = uiDesign.acceptsChildren(state.selected.kind)
-          ? state.selected
-          : uiDesign.parentOf(state.root, state.selected) || state.root;
-        state.selected = uiDesign.add(parent, message.kind || state.kind);
-        await designRender(state);
+        try {
+          const parent = uiDesign.acceptsChildren(state.selected.kind)
+            ? state.selected
+            : uiDesign.parentOf(state.root, state.selected) || state.root;
+          state.selected = uiDesign.add(parent, message.kind || state.kind);
+          await designRender(state);
+        } catch (error) {
+          state.status = error.message;
+          panel.webview.postMessage({ type: 'status', status: state.status });
+        }
         break;
       }
       case 'delete': {
@@ -422,6 +427,11 @@ async function designDocument(document) {
           break;
         }
         const parent = uiDesign.parentOf(state.root, state.selected);
+        if (parent && uiDesign.maxChildren(parent.kind) === 1) {
+          state.status = `${parent.kind} keeps one child; add a widget to replace it`;
+          panel.webview.postMessage({ type: 'status', status: state.status });
+          break;
+        }
         uiDesign.remove(state.root, state.selected);
         state.selected = parent || state.root;
         await designRender(state);
@@ -430,6 +440,20 @@ async function designDocument(document) {
       case 'move': {
         uiDesign.move(state.root, state.selected, Number(message.delta) || 0);
         await designRender(state);
+        break;
+      }
+      case 'duplicate': {
+        const copy = uiDesign.duplicate(state.root, state.selected);
+        if (copy) {
+          state.selected = copy;
+          await designRender(state);
+        } else {
+          const parent = uiDesign.parentOf(state.root, state.selected);
+          state.status = state.selected === state.root
+            ? 'the root widget cannot be duplicated'
+            : `${parent ? parent.kind : 'that container'} holds one child`;
+          panel.webview.postMessage({ type: 'status', status: state.status });
+        }
         break;
       }
       case 'setText': {
@@ -449,13 +473,19 @@ async function designDocument(document) {
         break;
       }
       case 'select': {
-        const node = uiDesign.widgetAt(state.root, state.dump, uiPreview.hitTest(
-          state.dump ? state.dump.tree : null, message.x, message.y));
+        const hit = uiPreview.hitTest(state.dump ? state.dump.tree : null, message.x, message.y);
+        const node = uiDesign.widgetAt(state.root, state.dump, hit);
         if (node) {
           state.selected = node;
           state.selectedPath = uiDesign.pathOf(state.root, node);
           state.dumpNode = uiDesign.nodeFor(state.root, node, state.dump);
-          panel.webview.postMessage(designMessage(state));
+          // A click on a toggle or a slider is an interaction, not only a
+          // selection: the design changes and the canvas repaints.
+          if (uiDesign.interact(node, hit, message.x)) {
+            await designRender(state);
+          } else {
+            panel.webview.postMessage(designMessage(state));
+          }
         }
         break;
       }

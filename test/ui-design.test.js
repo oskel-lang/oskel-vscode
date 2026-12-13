@@ -57,6 +57,160 @@ test('the palette appends, removes and reorders', () => {
   assert.strictEqual(root.children.length, 2);
 });
 
+test('the palette carries the new leaves and the single-child containers', () => {
+  const root = design.root();
+  for (const kind of ['Chip', 'Alert', 'Skeleton', 'EmptyState', 'Card', 'Panel']) {
+    assert.ok(design.kinds().includes(kind), `${kind} is missing from the palette`);
+  }
+  assert.strictEqual(design.acceptsChildren('Card'), true);
+  assert.strictEqual(design.acceptsChildren('Panel'), true);
+  assert.strictEqual(design.acceptsChildren('Chip'), false);
+  assert.strictEqual(design.maxChildren('Card'), 1);
+  assert.strictEqual(design.maxChildren('Panel'), 1);
+  assert.strictEqual(design.maxChildren('Column'), Infinity);
+  for (const kind of ['Chip', 'Alert', 'EmptyState', 'Card']) {
+    assert.strictEqual(design.hasText(kind), true, `${kind} takes a label`);
+  }
+  assert.strictEqual(design.hasText('Skeleton'), false);
+  assert.strictEqual(design.hasText('Panel'), false);
+  const card = design.add(root, 'Card');
+  assert.strictEqual(card.children.length, 1, 'a new card starts with a child');
+});
+
+test('a single-child container replaces its child and keeps it', () => {
+  const root = design.root();
+  const card = design.add(root, 'Card');
+  const first = card.children[0];
+  const replacement = design.add(card, 'Button');
+  assert.strictEqual(card.children.length, 1);
+  assert.strictEqual(card.children[0], replacement);
+  assert.notStrictEqual(card.children[0], first);
+  assert.strictEqual(design.remove(card, replacement), false, 'the only child stays');
+  assert.strictEqual(card.children[0], replacement);
+  assert.strictEqual(design.duplicate(root, replacement), null, 'no room for a sibling');
+});
+
+test('a canvas click toggles a toggle and moves a slider', () => {
+  const root = design.root();
+  const checkbox = design.add(root, 'Checkbox');
+  assert.strictEqual(design.hasState('Checkbox'), true);
+  assert.strictEqual(checkbox.checked, false);
+  assert.strictEqual(design.interact(checkbox, { x: 0, y: 0, w: 10, h: 10 }, 3), true);
+  assert.strictEqual(checkbox.checked, true);
+  const chip = design.add(root, 'Chip');
+  design.toggle(chip);
+  assert.strictEqual(chip.checked, true);
+
+  const slider = design.add(root, 'Slider');
+  assert.strictEqual(design.hasValue('Slider'), true);
+  const frame = { x: 100, y: 0, w: 100, h: 10 };
+  assert.strictEqual(design.interact(slider, frame, 170), true);
+  assert.strictEqual(slider.value, 70);
+  assert.strictEqual(design.interact(slider, frame, 170), false, 'the same value is no edit');
+  assert.strictEqual(design.setValue(slider, 500), true);
+  assert.strictEqual(slider.value, 100);
+  assert.strictEqual(design.setValue(slider, -5), true);
+  assert.strictEqual(slider.value, 0);
+  assert.strictEqual(design.toggle(root.children[0]), false, 'a text has no state');
+  assert.strictEqual(design.setValue(root.children[0], 10), false);
+});
+
+test('the program carries the state the canvas set', () => {
+  const root = design.root();
+  const checkbox = design.add(root, 'Checkbox');
+  design.toggle(checkbox);
+  const slider = design.add(root, 'Slider');
+  design.setValue(slider, 30);
+  const chip = design.add(root, 'Chip');
+  design.toggle(chip);
+  design.add(root, 'Alert');
+  design.add(root, 'Skeleton');
+  design.add(root, 'EmptyState');
+  const source = design.toOskel(root, 320, 200);
+  assert.match(source, /var checked0 = true;/);
+  assert.match(source, /var value1 = 30;/);
+  assert.match(source, /var checked2 = true;/);
+  assert.match(source, /ui\.Checkbox\("Checkbox", checked0, \(checked: bool\) => \{/);
+  assert.match(source, /ui\.Slider\(0, 100, value1, \(value: int\) => \{/);
+  assert.match(source, /ui\.Chip\("Chip", checked2, \(selected: bool\) => \{/);
+  assert.match(source, /checked0 = checked;/);
+  assert.match(source, /value1 = value;/);
+  assert.match(source, /fn rebuild\(\): void \{/);
+  assert.match(source, /root\.children = content\(\)\.children;/);
+  assert.match(source, /ui\.Alert\("Something happened", nil\)/);
+  assert.match(source, /ui\.Skeleton\(120, 16\)/);
+  assert.match(source, /ui\.EmptyState\("Nothing here", "Nothing here yet\.", nil\)/);
+});
+
+test('duplicating copies the subtree and refuses the root', () => {
+  const root = design.root();
+  const row = design.add(root, 'Row');
+  const text = design.add(row, 'Text');
+  text.text = 'Copy me';
+  const copy = design.duplicate(root, row);
+  assert.ok(copy);
+  assert.notStrictEqual(copy, row);
+  assert.strictEqual(copy.children[0].text, 'Copy me');
+  assert.notStrictEqual(copy.children[0], text);
+  copy.children[0].text = 'Changed';
+  assert.strictEqual(text.text, 'Copy me', 'the copy is deep');
+  assert.strictEqual(root.children.indexOf(copy), root.children.indexOf(row) + 1);
+  assert.strictEqual(design.duplicate(root, root), null);
+});
+
+test('a card maps its dumped child through the wrapper column', () => {
+  const root = design.root();
+  const card = design.add(root, 'Card');
+  const text = card.children[0];
+  const dump = {
+    tree: {
+      kind: 'Column', x: 0, y: 0, w: 10, h: 10,
+      children: [
+        { kind: 'Text', x: 0, y: 0, w: 10, h: 5, children: [] },
+        { kind: 'Button', x: 0, y: 5, w: 10, h: 5, children: [] },
+        {
+          kind: 'Card', x: 0, y: 0, w: 10, h: 10,
+          children: [{
+            kind: 'Column', x: 0, y: 0, w: 10, h: 10,
+            children: [{ kind: 'Text', x: 0, y: 0, w: 10, h: 5, children: [] }],
+          }],
+        },
+      ],
+    },
+  };
+  const cardDump = dump.tree.children[2];
+  const inner = cardDump.children[0];
+  assert.strictEqual(design.nodeFor(root, card, dump), cardDump);
+  assert.strictEqual(design.nodeFor(root, text, dump), inner.children[0]);
+  assert.strictEqual(design.widgetAt(root, dump, inner.children[0]), text);
+  assert.strictEqual(design.widgetAt(root, dump, inner), card);
+});
+
+test('an empty state answers a click inside its own text', () => {
+  const root = design.root();
+  const empty = design.add(root, 'EmptyState');
+  const dump = {
+    tree: {
+      kind: 'Column', x: 0, y: 0, w: 10, h: 10,
+      children: [
+        { kind: 'Text', x: 0, y: 0, w: 10, h: 5, children: [] },
+        { kind: 'Button', x: 0, y: 5, w: 10, h: 5, children: [] },
+        {
+          kind: 'EmptyState', x: 0, y: 0, w: 10, h: 10,
+          children: [
+            { kind: 'Text', x: 0, y: 0, w: 10, h: 5, children: [] },
+            { kind: 'Text', x: 0, y: 5, w: 10, h: 5, children: [] },
+          ],
+        },
+      ],
+    },
+  };
+  const emptyDump = dump.tree.children[2];
+  assert.strictEqual(design.nodeFor(root, empty, dump), emptyDump);
+  assert.strictEqual(design.widgetAt(root, dump, emptyDump.children[0]), empty);
+  assert.strictEqual(design.widgetAt(root, dump, emptyDump), empty);
+});
+
 test('only a text-bearing widget takes a label', () => {
   const root = design.root();
   const text = root.children[0];
@@ -152,9 +306,11 @@ test('the page carries the palette, the toolbar and the CSP', () => {
   }
   assert.match(html, /id="add"/);
   assert.match(html, /id="delete"/);
+  assert.match(html, /id="duplicate"/);
   assert.match(html, /id="export"/);
   assert.match(html, /id="label"/);
   assert.match(html, /type: 'setText'/);
+  assert.match(html, /type: 'duplicate'/);
   assert.match(html, /script-src 'nonce-n1'/);
   assert.match(html, /viewBox="0 0 320 200"/);
   assert.match(html, /type: 'add'/);
@@ -163,16 +319,30 @@ test('the page carries the palette, the toolbar and the CSP', () => {
 test('the generated program builds the tree the designer holds', { skip }, async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'oskel-design-'));
   const root = design.root();
-  for (const kind of ['Checkbox', 'Switch', 'Slider', 'ProgressBar', 'Link', 'Badge', 'Avatar', 'Divider', 'Spinner', 'Row']) {
+  for (const kind of ['Checkbox', 'Switch', 'Slider', 'ProgressBar', 'Link', 'Badge', 'Avatar', 'Divider', 'Spinner', 'Chip', 'Alert', 'Skeleton', 'EmptyState', 'Card', 'Panel', 'Row']) {
     design.add(root, kind);
   }
+  design.toggle(root.children.find((child) => child.kind === 'Checkbox'));
+  design.setValue(root.children.find((child) => child.kind === 'Slider'), 30);
   const file = path.join(dir, 'design.oskl');
   fs.writeFileSync(file, design.toOskel(root, 320, 200));
 
   const dump = preview.parseDump(await run(file, ['--dump']));
-  const shape = (node) => ({ kind: node.kind, children: (node.children || []).map(shape) });
+  // A card wraps its content in a column of its own, and an empty state builds
+  // internal children the model does not show; compare what the model owns.
+  const kidsOf = (node, model) => {
+    if (model.kind === 'Card') {
+      const inner = node.children && node.children[0];
+      return inner && inner.children ? inner.children : [];
+    }
+    return node.children || [];
+  };
+  const shape = (node, model) => ({
+    kind: node.kind,
+    children: model.children.map((child, index) => shape(kidsOf(node, model)[index], child)),
+  });
   const expected = (node) => ({ kind: node.kind, children: node.children.map(expected) });
-  assert.deepStrictEqual(shape(dump.tree), expected(root));
+  assert.deepStrictEqual(shape(dump.tree, root), expected(root));
   assert.ok(dump.commands.length > 0);
   fs.rmSync(dir, { recursive: true, force: true });
 });

@@ -14,14 +14,27 @@ const preview = require('./ui-preview.js');
 const KINDS = [
   'Text', 'Button', 'Checkbox', 'TextField', 'Switch', 'Slider',
   'ProgressBar', 'Link', 'Badge', 'Avatar', 'Divider', 'Spinner',
-  'Spacer', 'Column', 'Row',
+  'Chip', 'Alert', 'Skeleton', 'EmptyState', 'Spacer',
+  'Column', 'Row', 'Card', 'Panel',
 ];
-const CONTAINERS = ['Column', 'Row'];
-const TEXT_KINDS = ['Text', 'Button', 'Checkbox', 'TextField', 'Switch', 'Link', 'Badge', 'Avatar'];
+const CONTAINERS = ['Column', 'Row', 'Card', 'Panel'];
+const SINGLE_CHILD = ['Card', 'Panel'];
+const TEXT_KINDS = [
+  'Text', 'Button', 'Checkbox', 'TextField', 'Switch', 'Link', 'Badge',
+  'Avatar', 'Chip', 'Alert', 'EmptyState', 'Card',
+];
+const STATE_KINDS = ['Checkbox', 'Switch', 'Chip'];
+const VALUE_KINDS = ['Slider'];
 
-/** A widget: its kind, the label a leaf shows and its children. */
+/** A widget: its kind, the label a leaf shows, its state and its children. */
 function widget(kind, text) {
-  return { kind, text: text === undefined ? null : text, children: [] };
+  return {
+    kind,
+    text: text === undefined ? null : text,
+    checked: false,
+    value: 50,
+    children: [],
+  };
 }
 
 function kinds() {
@@ -35,6 +48,21 @@ function acceptsChildren(kind) {
 /** Whether `kind` shows a text label the designer can edit. */
 function hasText(kind) {
   return TEXT_KINDS.includes(kind);
+}
+
+/** The most children `kind` holds; a single-child container takes one. */
+function maxChildren(kind) {
+  return SINGLE_CHILD.includes(kind) ? 1 : Infinity;
+}
+
+/** Whether `kind` carries an on/off state a canvas click toggles. */
+function hasState(kind) {
+  return STATE_KINDS.includes(kind);
+}
+
+/** Whether `kind` carries an integer value a canvas click sets. */
+function hasValue(kind) {
+  return VALUE_KINDS.includes(kind);
 }
 
 /** Replaces the label of a text-bearing widget; a label-less kind is refused. */
@@ -70,12 +98,24 @@ function defaultText(kind) {
       return 'Badge';
     case 'Avatar':
       return 'Avatar';
+    case 'Chip':
+      return 'Chip';
+    case 'Alert':
+      return 'Something happened';
+    case 'EmptyState':
+      return 'Nothing here';
+    case 'Card':
+      return 'Card';
     default:
       return null;
   }
 }
 
-/** Appends a widget of `kind` to `parent`. */
+/**
+ * Appends a widget of `kind` to `parent`. A single-child container takes the
+ * new widget in place of its child; a new one starts with a text child so the
+ * canvas and the exported program show the same tree.
+ */
 function add(parent, kind) {
   if (!acceptsChildren(parent.kind)) {
     throw new Error(`${parent.kind} holds no children`);
@@ -84,7 +124,14 @@ function add(parent, kind) {
     throw new Error(`unknown widget '${kind}'`);
   }
   const child = widget(kind, defaultText(kind));
-  parent.children.push(child);
+  if (SINGLE_CHILD.includes(kind)) {
+    child.children.push(widget('Text', 'Text'));
+  }
+  if (parent.children.length >= maxChildren(parent.kind)) {
+    parent.children[0] = child;
+  } else {
+    parent.children.push(child);
+  }
   return child;
 }
 
@@ -98,10 +145,13 @@ function parentOf(rootNode, node) {
   return null;
 }
 
-/** Removes `node` from the design; the root itself cannot be removed. */
+/**
+ * Removes `node` from the design; the root itself and the only child of a
+ * single-child container cannot be removed.
+ */
 function remove(rootNode, node) {
   const parent = parentOf(rootNode, node);
-  if (!parent) return false;
+  if (!parent || SINGLE_CHILD.includes(parent.kind)) return false;
   parent.children.splice(parent.children.indexOf(node), 1);
   return true;
 }
@@ -118,30 +168,100 @@ function move(rootNode, node, delta) {
   return true;
 }
 
+/** Flips the on/off state of a toggle widget. */
+function toggle(node) {
+  if (!node || !hasState(node.kind)) return false;
+  node.checked = !node.checked;
+  return true;
+}
+
+/** Sets a slider's value, clamped to 0..100; false when it did not move. */
+function setValue(node, value) {
+  if (!node || !hasValue(node.kind)) return false;
+  const next = Math.max(0, Math.min(100, Math.round(Number(value) || 0)));
+  if (next === node.value) return false;
+  node.value = next;
+  return true;
+}
+
+/**
+ * Applies a canvas click to a stateful widget: a toggle flips and a slider
+ * takes the position of `x` in its frame. True when the design changed.
+ */
+function interact(node, frame, x) {
+  if (!node) return false;
+  if (hasState(node.kind)) return toggle(node);
+  if (hasValue(node.kind) && frame && frame.w > 0) {
+    return setValue(node, ((x - frame.x) / frame.w) * 100);
+  }
+  return false;
+}
+
+function cloneWidget(node) {
+  const copy = widget(node.kind, node.text);
+  copy.checked = node.checked;
+  copy.value = node.value;
+  copy.children = node.children.map(cloneWidget);
+  return copy;
+}
+
+/**
+ * Inserts a deep copy of `node` right after it. The root and a child of a
+ * single-child container have no room for a sibling, so they answer `null`.
+ */
+function duplicate(rootNode, node) {
+  const parent = parentOf(rootNode, node);
+  if (!parent || parent.children.length >= maxChildren(parent.kind)) return null;
+  const copy = cloneWidget(node);
+  parent.children.splice(parent.children.indexOf(node) + 1, 0, copy);
+  return copy;
+}
+
 function quote(text) {
   return `"${String(text === null || text === undefined ? '' : text)
     .replace(/\\/g, '\\\\')
     .replace(/"/g, '\\"')}"`;
 }
 
-function expression(node, indent) {
+/** The state variable each toggle and slider reads and writes. */
+function stateNames(rootNode) {
+  const names = new Map();
+  let next = 0;
+  const visit = (node) => {
+    if (hasState(node.kind)) names.set(node, `checked${next++}`);
+    else if (hasValue(node.kind)) names.set(node, `value${next++}`);
+    node.children.forEach(visit);
+  };
+  visit(rootNode);
+  return names;
+}
+
+/** The callback a stateful widget gets: store the value and rebuild. */
+function stateCallback(name, parameter, type) {
+  return `(${parameter}: ${type}) => {\n      ${name} = ${parameter};\n      rebuild();\n    }`;
+}
+
+function expression(node, indent, names) {
   switch (node.kind) {
     case 'Column':
-      return container('ui.Column(theme.spacingMedium, [', node, indent);
+      return container('ui.Column(theme.spacingMedium, [', node, indent, names);
     case 'Row':
-      return container('ui.Row(theme.spacingSmall, [', node, indent);
+      return container('ui.Row(theme.spacingSmall, [', node, indent, names);
     case 'Text':
       return `ui.Text(${quote(node.text)}, theme.fontBody)`;
     case 'Button':
       return `ui.Button(${quote(node.text)}, () => { })`;
     case 'Checkbox':
-      return `ui.Checkbox(${quote(node.text)}, false, (checked: bool) => { })`;
+      return `ui.Checkbox(${quote(node.text)}, ${names.get(node)}, `
+        + `${stateCallback(names.get(node), 'checked', 'bool')})`;
     case 'TextField':
       return `ui.TextField("", ${quote(node.text)}, (value: string) => { })`;
     case 'Switch':
-      return `ui.Switch(${quote(node.text)}, false, (checked: bool) => { })`;
+      return `ui.Switch(${quote(node.text)}, ${names.get(node)}, `
+        + `${stateCallback(names.get(node), 'checked', 'bool')})`;
     case 'Slider':
-      return 'ui.Slider(0, 100, 50, (value: int) => { })';
+      return `ui.Slider(0, 100, ${names.get(node)}, `
+        + `${stateCallback(names.get(node), 'value', 'int')})`;
     case 'ProgressBar':
       return 'ui.ProgressBar(50, 100)';
     case 'Link':
@@ -150,10 +270,23 @@ function expression(node, indent) {
       return `ui.Badge(${quote(node.text)})`;
     case 'Avatar':
       return `ui.Avatar(${quote(node.text)})`;
+    case 'Chip':
+      return `ui.Chip(${quote(node.text)}, ${names.get(node)}, `
+        + `${stateCallback(names.get(node), 'selected', 'bool')})`;
+    case 'Alert':
+      return `ui.Alert(${quote(node.text)}, nil)`;
+    case 'Skeleton':
+      return 'ui.Skeleton(120, 16)';
+    case 'EmptyState':
+      return `ui.EmptyState(${quote(node.text)}, "Nothing here yet.", nil)`;
     case 'Divider':
       return 'ui.Divider()';
     case 'Spinner':
       return 'ui.Spinner()';
+    case 'Card':
+      return singleChild(`ui.Card(${quote(node.text)},`, node, indent, names);
+    case 'Panel':
+      return singleChild('ui.Panel(theme.surface, theme.spacingMedium,', node, indent, names);
     case 'Spacer':
       return 'ui.Spacer(8)';
     default:
@@ -161,11 +294,19 @@ function expression(node, indent) {
   }
 }
 
-function container(head, node, indent) {
+function container(head, node, indent, names) {
   if (node.children.length === 0) return `${head}])`;
   const inner = `${indent}  `;
-  const rows = node.children.map((child) => `${inner}${expression(child, inner)},\n`);
+  const rows = node.children.map((child) => `${inner}${expression(child, inner, names)},\n`);
   return `${head}\n${rows.join('')}${indent}])`;
+}
+
+function singleChild(head, node, indent, names) {
+  const inner = `${indent}  `;
+  const child = node.children.length === 0
+    ? 'ui.Spacer(0)'
+    : expression(node.children[0], inner, names);
+  return `${head}\n${inner}${child})`;
 }
 
 /**
@@ -173,6 +314,19 @@ function container(head, node, indent) {
  * example does, so the designer can paint what it generated.
  */
 function toOskel(rootNode, width, height) {
+  const names = stateNames(rootNode);
+  const state = [];
+  for (const [node, name] of names) {
+    state.push(`var ${name} = ${hasState(node.kind)
+      ? (node.checked ? 'true' : 'false')
+      : node.value};`);
+  }
+  const rebuild = names.size === 0 ? '' : `fn rebuild(): void {
+  root.children = content().children;
+  ui.layout(root, WIDTH, HEIGHT);
+}
+
+`;
   return `// Generated by the Oskel UI designer. Edit it like any program.
 import std.json as json;
 import std.ui as ui;
@@ -181,7 +335,13 @@ const WIDTH = ${width};
 const HEIGHT = ${height};
 
 let theme = ui.darkTheme();
-let root = ${expression(rootNode, '')};
+var root = nil;
+${state.length === 0 ? '' : state.join('\n') + '\n'}
+fn content(): any {
+  return ${expression(rootNode, '  ', names)};
+}
+
+${rebuild}root = content();
 ui.layout(root, WIDTH, HEIGHT);
 
 let argv = args();
@@ -210,31 +370,62 @@ function pathOf(rootNode, node) {
   return walk(rootNode, '');
 }
 
-/** The dumped node at the same place as `node`, or `null`. */
-function nodeFor(rootNode, node, dump) {
-  const path = pathOf(rootNode, node);
-  if (path === null || !dump || !dump.tree) return null;
-  let current = dump.tree;
-  for (const part of path.split('.').filter((piece) => piece !== '')) {
-    const index = Number(part);
-    if (!current.children || index >= current.children.length) return null;
-    current = current.children[index];
+/**
+ * The dumped children that correspond to `model`'s children. A card wraps its
+ * content in a column of its own, so its child is one level deeper than the
+ * model's.
+ */
+function dumpedChildren(dumpNode, model) {
+  if (!dumpNode) return [];
+  if (model && model.kind === 'Card') {
+    const inner = dumpNode.children && dumpNode.children[0];
+    return inner && inner.children ? inner.children : [];
   }
-  return current;
+  return dumpNode.children || [];
 }
 
-/** The design widget at the path a dumped node lives at. */
+function contains(dumpNode, target) {
+  if (dumpNode === target) return true;
+  return (dumpNode.children || []).some((child) => contains(child, target));
+}
+
+/** The dumped node at the same place as `node`, or `null`. */
+function nodeFor(rootNode, node, dump) {
+  if (!dump || !dump.tree) return null;
+  const walk = (model, dumped) => {
+    if (model === node) return dumped;
+    const kids = dumpedChildren(dumped, model);
+    for (let i = 0; i < model.children.length && i < kids.length; i++) {
+      const found = walk(model.children[i], kids[i]);
+      if (found) return found;
+    }
+    return null;
+  };
+  return walk(rootNode, dump.tree);
+}
+
+/** The design widget a dumped node belongs to, or `null`. */
 function widgetAt(rootNode, dump, node) {
   if (!node || !dump || !dump.tree) return null;
-  const path = preview.pathOf(dump.tree, node);
-  if (path === null) return null;
-  let current = rootNode;
-  for (const part of String(path).split('.').filter((piece) => piece !== '')) {
-    const index = Number(part);
-    if (!current.children || index >= current.children.length) return null;
-    current = current.children[index];
-  }
-  return current;
+  const walk = (model, dumped) => {
+    if (dumped === node) return model;
+    // A card's own column is not part of the model; the click belongs to the
+    // card, not to a widget the designer cannot select.
+    if (model.kind === 'Card' && (dumped.children || [])[0] === node) return model;
+    const kids = dumpedChildren(dumped, model);
+    for (let i = 0; i < kids.length; i++) {
+      if (i >= model.children.length) {
+        // A widget with internal children the model does not show (an empty
+        // state) answers itself for a click inside it.
+        if (contains(kids[i], node)) return model;
+        continue;
+      }
+      const found = walk(model.children[i], kids[i]);
+      if (found) return found;
+    }
+    return null;
+  };
+  return walk(rootNode, dump.tree);
 }
 
 /** The design tree as rows, marking the selected path. */
@@ -257,6 +448,8 @@ function inspectorFor(node, dumpNode) {
   if (!node) return 'Select a widget.';
   const lines = [node.kind];
   if (node.text !== null) lines.push(`label  "${node.text}"`);
+  if (hasState(node.kind)) lines.push(`checked  ${node.checked}`);
+  if (hasValue(node.kind)) lines.push(`value  ${node.value}`);
   if (node.children.length > 0) lines.push(`children  ${node.children.length}`);
   if (dumpNode) {
     lines.push(`frame  ${dumpNode.x}, ${dumpNode.y}  ${dumpNode.w} x ${dumpNode.h}`);
@@ -310,6 +503,7 @@ function renderDesignHtml(state) {
   <button class="action" id="delete">Delete</button>
   <button class="action" id="up">Up</button>
   <button class="action" id="down">Down</button>
+  <button class="action" id="duplicate">Duplicate</button>
   <button class="action" id="export">Export to Oskel</button>
   <span id="status">${preview.escapeXml(state.status || '')}</span>
 </div>
@@ -344,6 +538,7 @@ function renderDesignHtml(state) {
   document.getElementById('delete').addEventListener('click', () => post({ type: 'delete' }));
   document.getElementById('up').addEventListener('click', () => post({ type: 'move', delta: -1 }));
   document.getElementById('down').addEventListener('click', () => post({ type: 'move', delta: 1 }));
+  document.getElementById('duplicate').addEventListener('click', () => post({ type: 'duplicate' }));
   document.getElementById('export').addEventListener('click', () => post({ type: 'export' }));
   document.getElementById('tree').addEventListener('click', (event) => {
     const row = event.target.closest('[data-path]');
@@ -382,13 +577,20 @@ function renderDesignHtml(state) {
 module.exports = {
   kinds,
   acceptsChildren,
+  maxChildren,
   hasText,
+  hasState,
+  hasValue,
   setText,
+  toggle,
+  setValue,
+  interact,
   root,
   add,
   parentOf,
   remove,
   move,
+  duplicate,
   toOskel,
   pathOf,
   nodeFor,
