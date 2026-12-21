@@ -1,0 +1,10 @@
+# Every text file is LF, on every platform.
+#
+# The engine compares the grammar and the snippets byte for byte in its checks,
+# and a Windows checkout with `core.autocrlf` on would otherwise carry a
+# carriage return into both.
+* text=auto eol=lf
+
+# Assets the packaging step and the icon check compare byte for byte.
+*.png binary
+*.gif binary

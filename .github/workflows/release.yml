@@ -1,0 +1,60 @@
+# Publishes the extension from its own tag.
+#
+# The engine's release used to carry the `.vsix`; now the extension owns its
+# version, its tag and its release. A `v*` tag here builds the package, attaches
+# it to a GitHub release and, when the `VSCE_PAT` secret is present, publishes
+# the same file to the Visual Studio Marketplace. Without the secret the release
+# still happens, so a fork can tag without a publisher account.
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    # The `secrets` context is not available in an `if`, so the token is read
+    # into an environment variable and the Marketplace step tests that.
+    env:
+      VSCE_PAT: ${{ secrets.VSCE_PAT }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Package the .vsix
+        run: npx --yes @vscode/vsce@3 package --out oskel-vscode.vsix
+
+      - name: Publish to the Marketplace
+        if: env.VSCE_PAT != ''
+        run: npx --yes @vscode/vsce@3 publish --packagePath oskel-vscode.vsix --pat "$VSCE_PAT"
+
+      - name: Publish the GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [[ "${GITHUB_REF_NAME}" == *-* ]]; then
+            PRE_RELEASE=true
+            LATEST=false
+          else
+            PRE_RELEASE=false
+            LATEST=true
+          fi
+          if gh release view "${GITHUB_REF_NAME}" --repo "${GITHUB_REPOSITORY}" >/dev/null 2>&1; then
+            gh release edit "${GITHUB_REF_NAME}" --repo "${GITHUB_REPOSITORY}" \
+              --title "${GITHUB_REF_NAME}" --prerelease="${PRE_RELEASE}" --latest="${LATEST}"
+          else
+            gh release create "${GITHUB_REF_NAME}" --repo "${GITHUB_REPOSITORY}" \
+              --title "${GITHUB_REF_NAME}" --prerelease="${PRE_RELEASE}" \
+              --latest="${LATEST}" --generate-notes
+          fi
+          gh release upload "${GITHUB_REF_NAME}" --repo "${GITHUB_REPOSITORY}" \
+            --clobber oskel-vscode.vsix

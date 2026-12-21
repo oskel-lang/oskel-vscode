@@ -1,0 +1,107 @@
+# Keeps the extension in step with the compiler it describes.
+#
+# The grammar, the snippets and the diagnostic parser are all statements about
+# the language, and the language lives in oskel-lang/Oskel. A word added to the
+# lexer, the type vocabulary or the builtin registry makes the grammar stale the
+# same day, so this workflow checks the extension against the engine's `main`
+# on every push, on every pull request and once a night: a language change that
+# the extension did not follow turns this red without blocking the engine's own
+# suite, and the nightly run is what catches a change that landed while nobody
+# touched the extension.
+#
+# `ENGINE_REF` pins the checkout when a run has to reproduce an older state.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  schedule:
+    # 03:10 UTC, after the engine's own nightly artifacts run.
+    - cron: "10 3 * * *"
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  ENGINE_REPOSITORY: oskel-lang/Oskel
+  ENGINE_REF: main
+
+jobs:
+  checks:
+    name: Grammar, snippets and diagnostics
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check out the engine
+        # The grammar check reads `src/frontend/lexer.cpp`, `src/frontend/ast.h`,
+        # `src/runtime/builtins.cpp` and `src/frontend/parser.cpp`; the snippet
+        # and diagnostics checks run the real compiler. There is no way to check
+        # the extension without the tree it describes.
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ env.ENGINE_REPOSITORY }}
+          ref: ${{ env.ENGINE_REF }}
+          path: engine
+
+      - name: Install Ninja
+        run: sudo apt-get update && sudo apt-get install -y ninja-build
+
+      - name: Build the compiler
+        # Only `oskel` (the VM) is needed: `-c` is the check, and `oskelc -c`
+        # writes an image instead. The rest of the engine's targets are not.
+        run: |
+          cmake -S engine -B engine/build -G Ninja -DCMAKE_BUILD_TYPE=Release
+          cmake --build engine/build --parallel --target oskel oskelc
+
+      - name: The grammar matches the compiler
+        run: |
+          cmake -DROOT="$GITHUB_WORKSPACE" \
+                -DENGINE="$GITHUB_WORKSPACE/engine" \
+                -P tests/check_vscode_grammar.cmake
+
+      - name: The snippets compile
+        run: |
+          cmake -DROOT="$GITHUB_WORKSPACE" \
+                -DOSKEL="$GITHUB_WORKSPACE/engine/build/oskel" \
+                -P tests/check_vscode_snippets.cmake
+
+      - name: The diagnostic parser matches the compiler's output
+        run: |
+          cmake -DROOT="$GITHUB_WORKSPACE" \
+                -DOSKEL="$GITHUB_WORKSPACE/engine/build/oskel" \
+                -P tests/check_vscode_diagnostics.cmake
+
+      - name: The icons match the engine's generator
+        # The mark is generated from one piece of geometry in the engine, so the
+        # extension carries a copy and this is what keeps the copy honest.
+        run: |
+          python3 engine/assets/make-icons.py --check --only vscode \
+                  --vscode-dir "$GITHUB_WORKSPACE/icons"
+
+  package:
+    name: Package the extension
+    needs: checks
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Package the .vsix
+        # `--out` pins the name so the artifact does not depend on the version
+        # in `package.json`.
+        run: npx --yes @vscode/vsce@3 package --out oskel-vscode.vsix
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: oskel-vscode
+          path: oskel-vscode.vsix
+          if-no-files-found: error
+          retention-days: 30

@@ -7,8 +7,7 @@
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "https://github.com/yasmramos/Oskel.git",
-    "directory": "editors/vscode"
+    "url": "https://github.com/oskel-lang/oskel-vscode.git"
   },
   "engines": {
     "vscode": "^1.60.0"

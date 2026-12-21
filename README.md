@@ -1,6 +1,7 @@
 # Oskel for VS Code
 
-Language support for the [Oskel](../..) programming language (`.oskl`):
+Language support for the [Oskel](https://github.com/oskel-lang/Oskel)
+programming language (`.oskl`):
 syntax highlighting, editor configuration, snippets and compiler diagnostics.
 
 This is a small, dependency-free extension: a language id, a TextMate grammar,
@@ -50,9 +51,11 @@ becomes an error at line 3, column 7, sourced as `oskel` in the Problems panel.
 Warnings are shown as warnings (an unused `@MustUse` result, for example). A
 check costs about 2 ms, so one per save is free.
 
-There is no language server: the compiler already prints `file:line:col: severity:
-message` and exits 65, which is everything a diagnostic needs. Hover, completion
-and go-to-definition are not provided.
+The save-time check talks to the compiler directly: it already prints
+`file:line:col: severity: message` and exits 65, which is everything a
+diagnostic needs. Hover, completion, go-to-definition and rename come from the
+engine's own language server, `oskel-lsp`, through *Oskel: Start Language
+Server*; without it installed, the save-time check is the whole surface.
 
 ### Settings
 
@@ -173,10 +176,11 @@ Type a prefix and press `Tab` in an `.oskl` file:
 
 ## Install (development)
 
-Copy or symlink this folder into your VS Code extensions directory:
+Clone the repository and symlink it into your VS Code extensions directory:
 
 ```sh
-ln -s "$(pwd)/editors/vscode" ~/.vscode/extensions/oskel
+git clone https://github.com/oskel-lang/oskel-vscode.git
+ln -s "$(pwd)/oskel-vscode" ~/.vscode/extensions/oskel
 ```
 
 Then reload the window. Open any `.oskl` file and pick "Oskel" as the language
@@ -189,7 +193,6 @@ Extension Development Host.
 
 ```sh
 npm install -g @vscode/vsce
-cd editors/vscode
 vsce package
 code --install-extension oskel-0.7.0.vsix
 ```
@@ -215,28 +218,33 @@ code --install-extension oskel-0.7.0.vsix
 ## Keeping it in step with the compiler
 
 The grammar keeps its own keyword, type and builtin lists, because a TextMate
-grammar cannot read the compiler at run time. Those lists are derived from a
-single source of truth per vocabulary — the `kKeywords` table in
-`src/lexer.cpp`, the type names in `src/ast.h` and the `addNative` registry in
-`src/builtins.cpp` — and `tests/check_vscode_grammar.cmake` fails the CTest
-suite when the grammar misses a word or highlights syntax the lexer never
-produces. Run it alone with:
+grammar cannot read the compiler at run time. Those lists are derived from the
+engine's single source of truth per vocabulary -- the `kKeywords` table in
+`src/frontend/lexer.cpp`, the type names in `src/frontend/ast.h`, the `addNative`
+registry in `src/runtime/builtins.cpp` and the assignment operators in
+`src/frontend/parser.cpp` -- so `tests/check_vscode_grammar.cmake` fails when the
+grammar misses a word or highlights syntax the lexer never produces.
+
+The checks need an engine checkout, because that is what they compare against.
+CI does it for you; locally, point `ENGINE` at one:
 
 ```sh
-cmake -DROOT=. -P tests/check_vscode_grammar.cmake
+git clone https://github.com/oskel-lang/Oskel.git engine
+cmake -S engine -B engine/build -G Ninja -DCMAKE_BUILD_TYPE=Release
+cmake --build engine/build --parallel --target oskel
+
+cmake -DROOT=. -DENGINE=./engine -P tests/check_vscode_grammar.cmake
+cmake -DROOT=. -DOSKEL=./engine/build/oskel -P tests/check_vscode_snippets.cmake
+cmake -DROOT=. -DOSKEL=./engine/build/oskel -P tests/check_vscode_diagnostics.cmake
+python3 engine/assets/make-icons.py --check --only vscode --vscode-dir ./icons
 ```
 
 When the language gains a keyword, a type or a builtin, update
 `syntaxes/oskel.tmLanguage.json` in the same change; the test names the missing
-word.
+word. The workflow runs these on every push, on every pull request and once a
+night against the engine's `main`, so a language change that this repository did
+not follow turns red here without blocking the engine's own suite.
 
 The diagnostic parser is checked the same way, and for the same reason: it
 depends on the compiler's output shape, so `tests/check_vscode_diagnostics.cmake`
-drives it with the real stderr. Run it alone with:
-
-```sh
-cmake -DROOT=. -P tests/check_vscode_diagnostics.cmake
-```
-
-It skips when `node` is absent, since Node is not a build dependency of the
-engine.
+drives it with the real stderr. It skips when `node` is absent.
