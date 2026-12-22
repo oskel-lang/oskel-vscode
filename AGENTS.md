@@ -52,6 +52,16 @@ python3 engine/assets/make-icons.py --check --only vscode --vscode-dir ./icons
 Never edit a PNG or an SVG by hand. A colour or geometry change is made in the
 engine's generator, and the files here are regenerated from it.
 
+## Releases
+
+A `v*` tag runs `.github/workflows/release.yml`: it packages the `.vsix`,
+attaches it to a GitHub release and, when the `VSCE_PAT` secret exists,
+publishes the same file to the Visual Studio Marketplace. The Marketplace half
+is **inactive on purpose** for now -- no publisher secret is configured -- so a
+tag publishes a GitHub release and nothing else, and the README points at that
+asset instead of at a listing that does not exist. Adding the secret turns the
+step on without touching the workflow; the release must never depend on it.
+
 ## Delivery
 
 - Branch from `main`; every finished change is a pull request against `main`.

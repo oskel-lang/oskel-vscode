@@ -189,13 +189,20 @@ mode if it is not detected automatically (the `.oskl` extension is registered).
 Alternatively, press `F5` in VS Code with this folder open to launch an
 Extension Development Host.
 
-## Package a `.vsix` (optional)
+## Install a packaged `.vsix`
+
+Every `v*` tag attaches `oskel-vscode.vsix` to the
+[releases page](https://github.com/oskel-lang/oskel-vscode/releases). Download
+it and install it:
 
 ```sh
-npm install -g @vscode/vsce
-vsce package
-code --install-extension oskel-0.7.0.vsix
+code --install-extension oskel-vscode.vsix
 ```
+
+The extension is **not** on the Visual Studio Marketplace yet, so
+`code --install-extension oskel` does not find it; the release asset is the
+supported way to install a build. To produce the package yourself,
+`npx --yes @vscode/vsce@3 package`.
 
 ## Files
 
