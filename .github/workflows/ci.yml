@@ -1,7 +1,7 @@
 # Keeps the extension in step with the compiler it describes.
 #
 # The grammar, the snippets and the diagnostic parser are all statements about
-# the language, and the language lives in oskel-lang/Oskel. A word added to the
+# the language, and the language lives in yasmramos/Oskel. A word added to the
 # lexer, the type vocabulary or the builtin registry makes the grammar stale the
 # same day, so this workflow checks the extension against the engine's `main`
 # on every push, on every pull request and once a night: a language change that
@@ -27,7 +27,7 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  ENGINE_REPOSITORY: oskel-lang/Oskel
+  ENGINE_REPOSITORY: yasmramos/Oskel
   ENGINE_REF: main
 
 jobs:

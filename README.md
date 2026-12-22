@@ -1,6 +1,6 @@
 # Oskel for VS Code
 
-Language support for the [Oskel](https://github.com/oskel-lang/Oskel)
+Language support for the [Oskel](https://github.com/yasmramos/Oskel)
 programming language (`.oskl`):
 syntax highlighting, editor configuration, snippets and compiler diagnostics.
 
@@ -229,7 +229,7 @@ The checks need an engine checkout, because that is what they compare against.
 CI does it for you; locally, point `ENGINE` at one:
 
 ```sh
-git clone https://github.com/oskel-lang/Oskel.git engine
+git clone https://github.com/yasmramos/Oskel.git engine
 cmake -S engine -B engine/build -G Ninja -DCMAKE_BUILD_TYPE=Release
 cmake --build engine/build --parallel --target oskel
 

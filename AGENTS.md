@@ -1,6 +1,6 @@
 # AGENTS.md — working on the VS Code extension
 
-The language lives in [oskel-lang/Oskel](https://github.com/oskel-lang/Oskel);
+The language lives in [yasmramos/Oskel](https://github.com/yasmramos/Oskel);
 this repository is the editor half. The engine's `AGENTS.md` is the reference
 for the language itself; this file records what applies here.
 
