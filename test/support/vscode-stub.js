@@ -32,6 +32,7 @@ function makeVscode() {
     terminals: [],
     statusBarItems: [],
     collections: [],
+    symbolProviders: [],
     workspaceFiles: [],
     findFiles: [],
     progress: [],
@@ -49,6 +50,17 @@ function makeVscode() {
     constructor(startLine, startCharacter, endLine, endCharacter) {
       this.start = new Position(startLine, startCharacter);
       this.end = new Position(endLine, endCharacter);
+    }
+  }
+
+  class DocumentSymbol {
+    constructor(name, detail, kind, range, selectionRange) {
+      this.name = name;
+      this.detail = detail;
+      this.kind = kind;
+      this.range = range;
+      this.selectionRange = selectionRange;
+      this.children = [];
     }
   }
 
@@ -133,6 +145,7 @@ function makeVscode() {
   const vscode = {
     Range,
     Diagnostic,
+    DocumentSymbol,
     TextEdit,
     CompletionItem,
     Hover,
@@ -152,6 +165,23 @@ function makeVscode() {
     ProgressLocation: { SourceControl: 1, Window: 10, Notification: 15 },
     DiagnosticSeverity: { Error: 0, Warning: 1, Information: 2, Hint: 3 },
     StatusBarAlignment: { Left: 1, Right: 2 },
+    SymbolKind: {
+      File: 0,
+      Module: 1,
+      Namespace: 2,
+      Package: 3,
+      Class: 4,
+      Method: 5,
+      Property: 6,
+      Field: 7,
+      Constructor: 8,
+      Enum: 9,
+      Interface: 10,
+      Function: 11,
+      Variable: 12,
+      Constant: 13,
+      EnumMember: 21,
+    },
     ThemeColor,
     ViewColumn: { Active: -1, Beside: -2, One: 1, Two: 2 },
     window: {
@@ -335,6 +365,15 @@ function makeVscode() {
         };
         state.collections.push(collection);
         return collection;
+      },
+      registerDocumentSymbolProvider(selector, provider) {
+        const registration = { selector, provider, disposed: false };
+        state.symbolProviders.push(registration);
+        return {
+          dispose() {
+            registration.disposed = true;
+          },
+        };
       },
       registerDocumentFormattingEditProvider(selector, provider) {
         const registration = { selector, provider, disposed: false };
