@@ -30,6 +30,8 @@ function makeVscode() {
     signatureHelpProviders: [],
     panels: [],
     terminals: [],
+    statusBarItems: [],
+    collections: [],
   };
 
   class Position {
@@ -43,6 +45,12 @@ function makeVscode() {
     constructor(startLine, startCharacter, endLine, endCharacter) {
       this.start = new Position(startLine, startCharacter);
       this.end = new Position(endLine, endCharacter);
+    }
+  }
+
+  class ThemeColor {
+    constructor(id) {
+      this.id = id;
     }
   }
 
@@ -135,6 +143,8 @@ function makeVscode() {
       },
     },
     DiagnosticSeverity: { Error: 0, Warning: 1, Information: 2, Hint: 3 },
+    StatusBarAlignment: { Left: 1, Right: 2 },
+    ThemeColor,
     ViewColumn: { Active: -1, Beside: -2, One: 1, Two: 2 },
     window: {
       activeTextEditor: undefined,
@@ -190,6 +200,33 @@ function makeVscode() {
         };
         state.panels.push(panel);
         return panel;
+      },
+      createStatusBarItem(alignment, priority) {
+        const item = {
+          alignment,
+          priority,
+          text: '',
+          tooltip: '',
+          command: undefined,
+          backgroundColor: undefined,
+          visible: false,
+          disposed: false,
+          show() {
+            item.visible = true;
+          },
+          hide() {
+            item.visible = false;
+          },
+          dispose() {
+            item.disposed = true;
+          },
+        };
+        state.statusBarItems.push(item);
+        return item;
+      },
+      onDidChangeActiveTextEditor(fn) {
+        state.handlers.activeEditor = fn;
+        return { dispose() {} };
       },
       createTerminal(options) {
         const terminal = {
@@ -248,18 +285,30 @@ function makeVscode() {
     },
     languages: {
       createDiagnosticCollection() {
-        return {
+        // The log in `state.diagnostics` records every call; `entries` is what
+        // `get` answers from, because the status bar reads the collection rather
+        // than the last check.
+        const entries = new Map();
+        const collection = {
           set(uri, list) {
+            entries.set(uri.toString(), list);
             state.diagnostics.push({ uri: uri.toString(), list });
           },
           delete(uri) {
+            entries.delete(uri.toString());
             state.diagnostics.push({ uri: uri.toString(), list: [] });
           },
           clear() {
+            entries.clear();
             state.diagnostics.push({ uri: '*', list: [] });
+          },
+          get(uri) {
+            return entries.get(uri.toString());
           },
           dispose() {},
         };
+        state.collections.push(collection);
+        return collection;
       },
       registerDocumentFormattingEditProvider(selector, provider) {
         const registration = { selector, provider, disposed: false };
