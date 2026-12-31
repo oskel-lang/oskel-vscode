@@ -96,6 +96,13 @@ function makeVscode() {
     }
   }
 
+  class MarkdownString {
+    constructor(value) {
+      this.value = value;
+      this.isTrusted = false;
+    }
+  }
+
   class Hover {
     constructor(contents, range) {
       this.contents = contents;
@@ -146,6 +153,7 @@ function makeVscode() {
     Range,
     Diagnostic,
     DocumentSymbol,
+    MarkdownString,
     TextEdit,
     CompletionItem,
     Hover,

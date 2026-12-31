@@ -36,10 +36,10 @@
 # unsaved changes; `test/workspace.test.js` drives it against a real tree, so the
 # counts in its summary are the counts of files it actually compiled.
 #
-# The outline is the compiler's own view of the file, through `--docs-json`;
-# `test/symbols.test.js` maps that model and drives the provider, so a
-# declaration kind the mapping forgot shows up as a missing row, not as a broken
-# tree in the editor.
+# The outline and the hover are the compiler's own view of the file, through
+# `--docs-json`; `test/symbols.test.js` maps that model and drives both
+# providers, so a declaration kind the mapping forgot shows up as a missing row,
+# not as a broken tree in the editor.
 #
 # `src/save-guard.js` keeps a programmatic save from starting a second check.
 # Whether `onDidSaveTextDocument` arrives before or after `document.save()`

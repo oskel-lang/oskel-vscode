@@ -27,7 +27,7 @@ const uiPreview = require('./src/ui-preview.js');
 const uiDesign = require('./src/ui-design.js');
 const { SaveGuard } = require('./src/save-guard.js');
 const { LspClient, resolveLspBinary } = require('./src/lsp-client.js');
-const { readDocsModel } = require('./src/symbols.js');
+const { findDeclarationAt, readDocsModel, wordAt } = require('./src/symbols.js');
 const format = require('./src/format.js');
 const run = require('./src/run.js');
 
@@ -321,20 +321,38 @@ function fileStamp(file) {
 
 // The outline is the compiler's view of the file, so a file with an unsaved
 // buffer shows the outline of what was last saved: the engine reads the disk.
-function provideDocumentSymbols(document) {
-  if (document.uri.scheme !== 'file') return [];
+// The hover reads the same model, so both share one cache entry per save.
+function symbolsFor(document) {
+  if (document.uri.scheme !== 'file') return Promise.resolve([]);
   const file = document.uri.fsPath;
   let stamp;
   try {
     stamp = fileStamp(file);
   } catch (error) {
-    return [];
+    return Promise.resolve([]);
   }
   const cached = symbolCache.get(file);
-  if (cached && cached.stamp === stamp) return cached.symbols.map(toDocumentSymbol);
+  if (cached && cached.stamp === stamp) return Promise.resolve(cached.symbols);
   return readDocsModel(resolveBinary(), file).then((symbols) => {
     symbolCache.set(file, { stamp, symbols });
-    return symbols.map(toDocumentSymbol);
+    return symbols;
+  });
+}
+
+function provideDocumentSymbols(document) {
+  return symbolsFor(document).then((symbols) => symbols.map(toDocumentSymbol));
+}
+
+function provideHover(document, position) {
+  const { word, start, end } = wordAt(document.getText(), position.line, position.character);
+  if (!word) return undefined;
+  return symbolsFor(document).then((symbols) => {
+    const found = findDeclarationAt(symbols, position.line, word);
+    if (!found) return undefined;
+    const code = ['```oskel', found.code, '```'].join('\n');
+    const markdown = found.doc ? `${code}\n\n${found.doc}` : code;
+    const range = new vscode.Range(position.line, start, position.line, end);
+    return new vscode.Hover(new vscode.MarkdownString(markdown), range);
   });
 }
 
@@ -859,6 +877,8 @@ function activate(context) {
       { language: LANGUAGE },
       { provideDocumentSymbols }
     ),
+
+    vscode.languages.registerHoverProvider({ language: LANGUAGE }, { provideHover }),
 
     // Opening a file is when the question is asked, and a file that has never
     // been saved in this session would otherwise show nothing at all. The
