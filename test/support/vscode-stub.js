@@ -32,6 +32,10 @@ function makeVscode() {
     terminals: [],
     statusBarItems: [],
     collections: [],
+    workspaceFiles: [],
+    findFiles: [],
+    progress: [],
+    cancelProgress: false,
   };
 
   class Position {
@@ -141,7 +145,11 @@ function makeVscode() {
       parse(value) {
         return { toString: () => value, fsPath: value };
       },
+      file(value) {
+        return { scheme: 'file', fsPath: value, toString: () => `file://${value}` };
+      },
     },
+    ProgressLocation: { SourceControl: 1, Window: 10, Notification: 15 },
     DiagnosticSeverity: { Error: 0, Warning: 1, Information: 2, Hint: 3 },
     StatusBarAlignment: { Left: 1, Right: 2 },
     ThemeColor,
@@ -224,6 +232,14 @@ function makeVscode() {
         state.statusBarItems.push(item);
         return item;
       },
+      withProgress(options, task) {
+        state.progress.push(options);
+        const token = {
+          isCancellationRequested: state.cancelProgress === true,
+          onCancellationRequested: () => ({ dispose() {} }),
+        };
+        return Promise.resolve(task({ report() {} }, token));
+      },
       onDidChangeActiveTextEditor(fn) {
         state.handlers.activeEditor = fn;
         return { dispose() {} };
@@ -277,6 +293,16 @@ function makeVscode() {
       onDidChangeConfiguration(fn) {
         state.handlers.config = fn;
         return { dispose() {} };
+      },
+      findFiles(include, exclude) {
+        state.findFiles.push({ include, exclude });
+        return Promise.resolve(
+          state.workspaceFiles.map((file) => ({
+            scheme: 'file',
+            fsPath: file,
+            toString: () => `file://${file}`,
+          }))
+        );
       },
       openTextDocument(file) {
         state.opened = file;
