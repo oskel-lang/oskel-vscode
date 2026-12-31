@@ -13,6 +13,9 @@
 // The binary is `oskel`, the development engine: `oskelc -c` is not a check but
 // a compile to a `.oskc` image beside the source, and a check must not write into
 // the user's tree. `oskel -c` runs the same front end and emits nothing.
+//
+// The same binary formats: `oskel fmt -` reads the buffer on standard input and
+// writes the canonical layout, which `src/format.js` turns into one edit.
 
 const vscode = require('vscode');
 const path = require('path');
@@ -24,9 +27,11 @@ const uiPreview = require('./src/ui-preview.js');
 const uiDesign = require('./src/ui-design.js');
 const { SaveGuard } = require('./src/save-guard.js');
 const { LspClient, resolveLspBinary } = require('./src/lsp-client.js');
+const format = require('./src/format.js');
 
 const LANGUAGE = 'oskel';
 const CONFIG = 'oskel.check';
+const FORMAT_CONFIG = 'oskel.format';
 
 // A check is a compile, not a run: a file that takes this long is a compiler
 // hang, and the editor must not wait on it forever.
@@ -46,6 +51,12 @@ const saveGuard = new SaveGuard();
 let collection = null;
 let warnedMissingBinary = false;
 let lspClient = null;
+
+// The built-in formatter's registration. `oskel fmt` needs nothing else
+// installed, so `Format Document` and `editor.formatOnSave` work out of the box;
+// once `oskel-lsp` is running it registers its own formatter, and two providers
+// would make the editor ask which one to use, so this one is disposed then.
+let formatterRegistration = null;
 
 function config() {
   const settings = vscode.workspace.getConfiguration(CONFIG);
@@ -213,6 +224,48 @@ function checkSafely(document) {
 function checkActiveFile() {
   const editor = vscode.window.activeTextEditor;
   return checkSafely(editor && editor.document);
+}
+
+// `oskel fmt` lays out the program it is handed, so the provider pipes the
+// document through it and replaces the document with the answer: a buffer with
+// unsaved edits is formatted as the editor shows it, not as the disk has it.
+// The engine's layout is fixed -- two spaces, no options -- which is what the
+// language's own editor defaults already set, so the `options` argument is not
+// applied.
+async function provideFormattingEdits(document) {
+  const text = document.getText();
+  let formatted;
+  try {
+    formatted = format.matchEol(text, await format.runFormatter(resolveBinary(), text));
+  } catch (error) {
+    vscode.window.showErrorMessage(
+      `Oskel: cannot format (${error.message}). ` +
+        'Install Oskel or set "oskel.check.path" to the compiler.'
+    );
+    return [];
+  }
+  const edit = format.wholeDocumentEdit(text, formatted);
+  if (!edit) return [];
+  return [
+    vscode.TextEdit.replace(
+      new vscode.Range(edit.startLine, edit.startCharacter, edit.endLine, edit.endCharacter),
+      edit.text
+    ),
+  ];
+}
+
+// Registration follows the setting: turned off, the editor is left with no
+// Oskel formatter at all rather than one that answers nothing.
+function applyFormatterSetting() {
+  const enabled = vscode.workspace.getConfiguration(FORMAT_CONFIG).get('enable', true);
+  if (enabled && !formatterRegistration) {
+    formatterRegistration = vscode.languages.registerDocumentFormattingEditProvider(LANGUAGE, {
+      provideDocumentFormattingEdits: (document) => provideFormattingEdits(document),
+    });
+  } else if (!enabled && formatterRegistration) {
+    formatterRegistration.dispose();
+    formatterRegistration = null;
+  }
 }
 
 // One preview panel per file. Re-running the preview of an open panel paints the
@@ -547,6 +600,7 @@ function previewUi() {
 function activate(context) {
   collection = vscode.languages.createDiagnosticCollection(LANGUAGE);
   context.subscriptions.push(collection);
+  applyFormatterSetting();
 
   context.subscriptions.push(
     vscode.workspace.onDidSaveTextDocument((document) => {
@@ -564,6 +618,7 @@ function activate(context) {
 
     vscode.workspace.onDidChangeConfiguration((event) => {
       if (event.affectsConfiguration(CONFIG) && !config().enabled) collection.clear();
+      if (event.affectsConfiguration(FORMAT_CONFIG)) applyFormatterSetting();
     }),
 
     vscode.commands.registerCommand('oskel.checkFile', checkActiveFile),
@@ -584,6 +639,12 @@ async function startLanguageServer() {
   try {
     await client.start();
     lspClient = client;
+    // The server registers its own formatter; two registered providers make the
+    // editor ask which one to use on every format.
+    if (formatterRegistration) {
+      formatterRegistration.dispose();
+      formatterRegistration = null;
+    }
     vscode.window.showInformationMessage('Oskel: language server started.');
   } catch (error) {
     client.stop();
@@ -596,6 +657,10 @@ async function startLanguageServer() {
 function deactivate() {
   for (const token of inFlight.values()) if (token.kill) token.kill();
   inFlight.clear();
+  if (formatterRegistration) {
+    formatterRegistration.dispose();
+    formatterRegistration = null;
+  }
   if (collection) collection.dispose();
   if (lspClient) {
     lspClient.stop();
