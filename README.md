@@ -199,6 +199,32 @@ that is still on disk.
 The commands use the compiler that `oskel.check.path` names, so a program with a
 custom `oskel` only needs that setting.
 
+## Outline
+
+The Outline view, the breadcrumbs and *Go to Symbol* come from the compiler:
+`oskel --docs-json` prints the declarations it parsed with the line and column
+each one starts at, and the extension turns that into the tree the editor shows.
+
+```
+Caja        class
+  ancho     int
+  area      (): int
+Color       enum
+  Rojo      = 0
+  Verde     = 1
+suma        (a: int, b: int): int
+global      let: int
+```
+
+A class shows its fields and methods, an enum its members with their values, an
+interface its methods, and a function its signature. A file that does not parse
+still shows the declarations that did, which is what an outline of a half-written
+file should be.
+
+The engine reads the file from disk, so the outline is of what was last saved;
+the answer is cached against the file's modification time, so typing does not
+spawn the compiler and a save is what refreshes the tree.
+
 ## Editor configuration
 
 `language-configuration.json` supplies the comment tokens, the bracket pairs,
@@ -278,6 +304,7 @@ supported way to install a build. To produce the package yourself,
 | `src/save-guard.js` | Keeps a programmatic save from starting a second check. Also `vscode`-free. |
 | `src/format.js` | Pipes the buffer through `oskel fmt -` and turns the answer into one whole-document edit. Also `vscode`-free. |
 | `src/run.js` | Builds the shell command line for *Run file* and *Build file*, quoting paths per platform. Also `vscode`-free. |
+| `src/symbols.js` | Turns `oskel --docs-json` into the outline tree, and runs it. Also `vscode`-free. |
 | `test/diagnostics.test.js` | `node --test` over the parser, with real compiler output as fixtures. |
 | `test/save-guard.test.js` | `node --test` over both save-event orderings. |
 | `test/ui-preview.test.js` | `node --test` over the dump parser, the hit test, the SVG and the escape, plus the real compiler on the fixture. |
@@ -286,6 +313,7 @@ supported way to install a build. To produce the package yourself,
 | `test/run.test.js` | `node --test` over the command line, the quoting and the terminal reuse. |
 | `test/status.test.js` | `node --test` over the status bar states and the check that opening a file starts. |
 | `test/workspace.test.js` | `node --test` over the workspace pass: which files it checks, what it skips and what it reports. |
+| `test/symbols.test.js` | `node --test` over the outline: the model mapping, the real `--docs-json` output and the cache. |
 
 ## Keeping it in step with the compiler
 

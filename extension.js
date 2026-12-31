@@ -27,6 +27,7 @@ const uiPreview = require('./src/ui-preview.js');
 const uiDesign = require('./src/ui-design.js');
 const { SaveGuard } = require('./src/save-guard.js');
 const { LspClient, resolveLspBinary } = require('./src/lsp-client.js');
+const { readDocsModel } = require('./src/symbols.js');
 const format = require('./src/format.js');
 const run = require('./src/run.js');
 
@@ -62,6 +63,22 @@ let formatterRegistration = null;
 // The check reports itself in the status bar; the item is created on activation
 // and shows the active file's own result.
 let statusBar = null;
+
+// The outline is read from the file on disk, so it is cached against the file's
+// modification time: typing in the editor must not spawn the compiler on every
+// keystroke, and a save is exactly when the file on disk changes.
+const symbolCache = new Map();
+
+const SYMBOL_KINDS = {
+  class: 'Class',
+  interface: 'Interface',
+  enum: 'Enum',
+  function: 'Function',
+  variable: 'Variable',
+  field: 'Field',
+  method: 'Method',
+  enumMember: 'EnumMember',
+};
 
 function config() {
   const settings = vscode.workspace.getConfiguration(CONFIG);
@@ -282,6 +299,43 @@ function updateStatusBar(document) {
 
 function refreshStatusBar() {
   return updateStatusBar(activeDocument());
+}
+
+function toDocumentSymbol(node) {
+  const range = new vscode.Range(
+    node.line,
+    node.character,
+    node.line,
+    node.character + node.name.length
+  );
+  const kind = vscode.SymbolKind[SYMBOL_KINDS[node.kind] || 'Variable'];
+  const symbol = new vscode.DocumentSymbol(node.name, node.detail, kind, range, range);
+  symbol.children = (node.children || []).map(toDocumentSymbol);
+  return symbol;
+}
+
+function fileStamp(file) {
+  const stat = fs.statSync(file);
+  return `${stat.mtimeMs}:${stat.size}`;
+}
+
+// The outline is the compiler's view of the file, so a file with an unsaved
+// buffer shows the outline of what was last saved: the engine reads the disk.
+function provideDocumentSymbols(document) {
+  if (document.uri.scheme !== 'file') return [];
+  const file = document.uri.fsPath;
+  let stamp;
+  try {
+    stamp = fileStamp(file);
+  } catch (error) {
+    return [];
+  }
+  const cached = symbolCache.get(file);
+  if (cached && cached.stamp === stamp) return cached.symbols.map(toDocumentSymbol);
+  return readDocsModel(resolveBinary(), file).then((symbols) => {
+    symbolCache.set(file, { stamp, symbols });
+    return symbols.map(toDocumentSymbol);
+  });
 }
 
 // One compiler run for a file the editor does not have to have open. `null`
@@ -801,6 +855,11 @@ function activate(context) {
   applyFormatterSetting();
 
   context.subscriptions.push(
+    vscode.languages.registerDocumentSymbolProvider(
+      { language: LANGUAGE },
+      { provideDocumentSymbols }
+    ),
+
     // Opening a file is when the question is asked, and a file that has never
     // been saved in this session would otherwise show nothing at all. The
     // promise is returned so a test can wait for the check the event starts.
