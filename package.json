@@ -75,6 +75,11 @@
         "category": "Oskel"
       },
       {
+        "command": "oskel.checkWorkspace",
+        "title": "Check workspace",
+        "category": "Oskel"
+      },
+      {
         "command": "oskel.runFile",
         "title": "Run file",
         "category": "Oskel"
@@ -110,6 +115,10 @@
         {
           "command": "oskel.checkFile",
           "when": "editorLangId == oskel"
+        },
+        {
+          "command": "oskel.checkWorkspace",
+          "when": "workspaceFolderCount > 0"
         },
         {
           "command": "oskel.runFile",

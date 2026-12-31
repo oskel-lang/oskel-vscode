@@ -32,6 +32,10 @@
 # that belongs to another file, or a bar that stays red after the fix, is the
 # kind of thing only a state test catches.
 #
+# The workspace pass checks every file under the folder and skips the ones with
+# unsaved changes; `test/workspace.test.js` drives it against a real tree, so the
+# counts in its summary are the counts of files it actually compiled.
+#
 # `src/save-guard.js` keeps a programmatic save from starting a second check.
 # Whether `onDidSaveTextDocument` arrives before or after `document.save()`
 # resolves is not documented, so both orderings are tested
@@ -65,10 +69,11 @@ set(design_test "${extension_dir}/test/ui-design.test.js")
 set(format_test "${extension_dir}/test/format.test.js")
 set(run_test "${extension_dir}/test/run.test.js")
 set(status_test "${extension_dir}/test/status.test.js")
+set(workspace_test "${extension_dir}/test/workspace.test.js")
 set(vscode_stub "${extension_dir}/test/support/vscode-stub.js")
 foreach(required "${test_file}" "${guard_test}" "${wiring_test}" "${client_test}"
         "${preview_test}" "${design_test}" "${format_test}" "${run_test}"
-        "${status_test}" "${vscode_stub}"
+        "${status_test}" "${workspace_test}" "${vscode_stub}"
         "${extension_dir}/src/diagnostics.js" "${extension_dir}/src/save-guard.js"
         "${extension_dir}/src/lsp-client.js" "${extension_dir}/src/ui-preview.js"
         "${extension_dir}/src/ui-design.js" "${extension_dir}/src/format.js"
@@ -113,7 +118,7 @@ execute_process(
   COMMAND "${CMAKE_COMMAND}" -E env "OSKEL_BINARY=${oskel_binary}"
           "${OSKEL_NODE}" --test "${test_file}" "${guard_test}" "${wiring_test}"
           "${client_test}" "${preview_test}" "${design_test}" "${format_test}"
-          "${run_test}" "${status_test}"
+          "${run_test}" "${status_test}" "${workspace_test}"
   WORKING_DIRECTORY "${extension_dir}"
   RESULT_VARIABLE test_exit
   OUTPUT_VARIABLE test_out

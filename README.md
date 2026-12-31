@@ -59,6 +59,13 @@ at and nothing else: `$(circle-outline) Oskel` until the file has been checked,
 count, so a stale number from another file is never on screen. Clicking the item
 checks the active file.
 
+*Oskel: Check workspace* runs the same check over every `.oskl` under the
+folder in one pass, four at a time, with a progress notification, and reports
+`Oskel: 42 files checked, 3 with problems.` at the end. The Problems panel then
+holds the whole tree, so a change that broke a file nobody has open still shows
+up. A file with unsaved changes is skipped: the compiler reads from disk, so the
+only honest result for a buffer is the one its next save produces.
+
 The check talks to the compiler directly: it already prints
 `file:line:col: severity: message` and exits 65, which is everything a
 diagnostic needs. Hover, completion, go-to-definition and rename come from the
@@ -79,6 +86,7 @@ Server*; without it installed, the check is the whole surface.
 | Command | What it does |
 | --- | --- |
 | `Oskel: Check file` | Check the active file now. |
+| `Oskel: Check workspace` | Check every `.oskl` in the folder and report the summary. |
 | `Oskel: Run file` | Save the file and run it with `oskel` in a terminal. |
 | `Oskel: Build file` | Save the file and compile it to a native binary with `oskel build`, in a terminal. |
 | `Oskel: Preview UI` | Run the file with `--dump` and show its display list, its widget tree and an inspector in a webview. |
@@ -277,6 +285,7 @@ supported way to install a build. To produce the package yourself,
 | `test/format.test.js` | `node --test` over the edit arithmetic, the real `oskel fmt` run and the registration that reaches it. |
 | `test/run.test.js` | `node --test` over the command line, the quoting and the terminal reuse. |
 | `test/status.test.js` | `node --test` over the status bar states and the check that opening a file starts. |
+| `test/workspace.test.js` | `node --test` over the workspace pass: which files it checks, what it skips and what it reports. |
 
 ## Keeping it in step with the compiler
 

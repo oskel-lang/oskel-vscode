@@ -124,6 +124,22 @@ function toVscodeDiagnostics(found) {
   });
 }
 
+// The binary refused the invocation rather than reporting a source problem (a
+// stale `oskelc -c`, a bad flag), or it was killed for running too long.
+// Silence would read as "no problems", so the failure becomes one diagnostic.
+function failureDiagnostic(text, error) {
+  const message = error.killed
+    ? `oskel did not finish within ${CHECK_TIMEOUT_MS / 1000} seconds.`
+    : messageForFailure(text, error.code || 1);
+  const diagnostic = new vscode.Diagnostic(
+    new vscode.Range(0, 0, 0, 0),
+    message,
+    vscode.DiagnosticSeverity.Error
+  );
+  diagnostic.source = 'oskel';
+  return diagnostic;
+}
+
 // `onStart` receives the child so the caller can kill it when a newer check
 // supersedes this one.
 function runCheck(binary, file, onStart) {
@@ -199,19 +215,7 @@ async function check(document) {
     parseCheckJson(stdout || '', document.getText()) || parseDiagnostics(text, document.getText());
 
   if (found.length === 0 && error) {
-    // The binary refused the invocation rather than reporting a source problem
-    // (a stale `oskelc -c`, a bad flag), or it was killed for running too long.
-    // Silence would read as "no problems".
-    const message = error.killed
-      ? `oskel did not finish within ${CHECK_TIMEOUT_MS / 1000} seconds.`
-      : messageForFailure(text, error.code || 1);
-    const diagnostic = new vscode.Diagnostic(
-      new vscode.Range(0, 0, 0, 0),
-      message,
-      vscode.DiagnosticSeverity.Error
-    );
-    diagnostic.source = 'oskel';
-    collection.set(document.uri, [diagnostic]);
+    collection.set(document.uri, [failureDiagnostic(text, error)]);
     refreshStatusBar();
     return;
   }
@@ -278,6 +282,97 @@ function updateStatusBar(document) {
 
 function refreshStatusBar() {
   return updateStatusBar(activeDocument());
+}
+
+// One compiler run for a file the editor does not have to have open. `null`
+// means the binary is missing, which is the caller's cue to stop asking.
+async function checkPath(binary, uri) {
+  let source;
+  try {
+    source = fs.readFileSync(uri.fsPath, 'utf8');
+  } catch (error) {
+    return [];
+  }
+  const { error, stdout, stderr } = await runCheck(binary, uri.fsPath, () => {});
+  if (error && error.code === 'ENOENT') {
+    reportMissingBinary(error);
+    return null;
+  }
+  const text = `${stdout || ''}${stderr || ''}`;
+  const found = parseCheckJson(stdout || '', source) || parseDiagnostics(text, source);
+  const diagnostics =
+    found.length === 0 && error ? [failureDiagnostic(text, error)] : toVscodeDiagnostics(found);
+  collection.set(uri, diagnostics);
+  return found;
+}
+
+// Checks every `.oskl` under the folder in one pass, so a change that broke a
+// file nobody has open still shows up in the Problems panel.
+//
+// A file with unsaved changes is skipped: the compiler reads from disk, so the
+// only honest result for it is the one the next save will produce. Four checks
+// run at a time, which keeps a large tree from opening one process per file.
+async function checkWorkspace() {
+  const folders = vscode.workspace.workspaceFolders;
+  if (!folders || folders.length === 0) {
+    vscode.window.showErrorMessage('Oskel: open a folder to check a workspace.');
+    return;
+  }
+  const targets = await vscode.workspace.findFiles('**/*.oskl');
+  if (targets.length === 0) {
+    vscode.window.showInformationMessage('Oskel: no .oskl files in this folder.');
+    return;
+  }
+
+  const dirty = new Set(
+    vscode.workspace.textDocuments
+      .filter((document) => document.isDirty && document.uri && document.uri.scheme === 'file')
+      .map((document) => document.uri.fsPath)
+  );
+  const binary = resolveBinary();
+  let missing = false;
+
+  const result = await vscode.window.withProgress(
+    {
+      location: vscode.ProgressLocation.Notification,
+      title: 'Oskel: checking the workspace',
+      cancellable: true,
+    },
+    async (progress, token) => {
+      const queue = targets.slice();
+      const counts = { checked: 0, skipped: 0, withProblems: 0 };
+      const worker = async () => {
+        while (queue.length && !token.isCancellationRequested && !missing) {
+          const uri = queue.shift();
+          if (dirty.has(uri.fsPath)) {
+            counts.skipped += 1;
+            continue;
+          }
+          const found = await checkPath(binary, uri);
+          if (found === null) {
+            missing = true;
+            return;
+          }
+          counts.checked += 1;
+          if (found.length) counts.withProblems += 1;
+          progress.report({ message: `${counts.checked} of ${targets.length}` });
+        }
+      };
+      await Promise.all([worker(), worker(), worker(), worker()]);
+      return counts;
+    }
+  );
+
+  refreshStatusBar();
+  if (missing) return;
+
+  const plural = (count, noun) => `${count} ${noun}${count === 1 ? '' : 's'}`;
+  const parts = [`${plural(result.checked, 'file')} checked`];
+  if (result.withProblems) parts.push(`${result.withProblems} with problems`);
+  if (result.skipped) parts.push(`${result.skipped} skipped (unsaved changes)`);
+  const summary = `Oskel: ${parts.join(', ')}.`;
+  if (result.withProblems) vscode.window.showWarningMessage(summary);
+  else vscode.window.showInformationMessage(summary);
 }
 
 // `oskel fmt` lays out the program it is handed, so the provider pipes the
@@ -741,6 +836,9 @@ function activate(context) {
     }),
 
     vscode.commands.registerCommand('oskel.checkFile', checkActiveFile),
+    vscode.commands.registerCommand('oskel.checkWorkspace', () => checkWorkspace().catch((error) => {
+      vscode.window.showErrorMessage(`Oskel: the workspace check failed (${error.message}).`);
+    })),
     vscode.commands.registerCommand('oskel.runFile', runFile),
     vscode.commands.registerCommand('oskel.buildFile', buildFile),
     vscode.commands.registerCommand('oskel.previewUi', previewUi),
