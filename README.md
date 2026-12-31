@@ -72,6 +72,8 @@ Server*; without it installed, the save-time check is the whole surface.
 | Command | What it does |
 | --- | --- |
 | `Oskel: Check file` | Check the active file now. |
+| `Oskel: Run file` | Save the file and run it with `oskel` in a terminal. |
+| `Oskel: Build file` | Save the file and compile it to a native binary with `oskel build`, in a terminal. |
 | `Oskel: Preview UI` | Run the file with `--dump` and show its display list, its widget tree and an inspector in a webview. |
 | `Oskel: Design UI` | Open the designer: a palette, the canvas the design lays out, the widget tree and **Export to Oskel**. |
 | `Oskel: Clear diagnostics` | Clear the Problems panel for Oskel. |
@@ -162,6 +164,26 @@ which keeps the cursor, the selection and the undo stack where they were.
 Server* hands formatting to `oskel-lsp` and disposes the built-in provider, so
 the editor never has to ask which of two Oskel formatters to use.
 
+## Running and building
+
+*Oskel: Run file* and *Oskel: Build file* (editor popup, command palette) save
+the file and type the command into a terminal, so the program's output is a
+terminal the user can scroll and re-run instead of a message that disappears:
+
+```sh
+oskel app.oskl          # run it on the VM
+oskel build app.oskl    # compile it to a native binary beside it
+```
+
+The terminal starts in the file's own directory and is reused per file, so a
+second run appends to the terminal you already have. The file is saved first
+because the engine reads the program from disk: an unsaved buffer would run the
+previous version. A save that fails stops the run instead of executing the file
+that is still on disk.
+
+The commands use the compiler that `oskel.check.path` names, so a program with a
+custom `oskel` only needs that setting.
+
 ## Editor configuration
 
 `language-configuration.json` supplies the comment tokens, the bracket pairs,
@@ -240,11 +262,13 @@ supported way to install a build. To produce the package yourself,
 | `src/diagnostics.js` | Parses the compiler's stderr into positions, converting its byte column to UTF-16. No `vscode` import, so it is unit-tested. |
 | `src/save-guard.js` | Keeps a programmatic save from starting a second check. Also `vscode`-free. |
 | `src/format.js` | Pipes the buffer through `oskel fmt -` and turns the answer into one whole-document edit. Also `vscode`-free. |
+| `src/run.js` | Builds the shell command line for *Run file* and *Build file*, quoting paths per platform. Also `vscode`-free. |
 | `test/diagnostics.test.js` | `node --test` over the parser, with real compiler output as fixtures. |
 | `test/save-guard.test.js` | `node --test` over both save-event orderings. |
 | `test/ui-preview.test.js` | `node --test` over the dump parser, the hit test, the SVG and the escape, plus the real compiler on the fixture. |
 | `test/ui-design.test.js` | `node --test` over the design model and the generator, which is compiled and run so the dump is compared with the tree. |
 | `test/format.test.js` | `node --test` over the edit arithmetic, the real `oskel fmt` run and the registration that reaches it. |
+| `test/run.test.js` | `node --test` over the command line, the quoting and the terminal reuse. |
 
 ## Keeping it in step with the compiler
 

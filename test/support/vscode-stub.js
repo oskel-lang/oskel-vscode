@@ -29,6 +29,7 @@ function makeVscode() {
     renameProviders: [],
     signatureHelpProviders: [],
     panels: [],
+    terminals: [],
   };
 
   class Position {
@@ -189,6 +190,26 @@ function makeVscode() {
         };
         state.panels.push(panel);
         return panel;
+      },
+      createTerminal(options) {
+        const terminal = {
+          name: options && options.name,
+          cwd: options && options.cwd,
+          sent: [],
+          shown: 0,
+          disposed: false,
+          show() {
+            terminal.shown += 1;
+          },
+          sendText(text, addNewLine) {
+            terminal.sent.push({ text, addNewLine });
+          },
+          dispose() {
+            terminal.disposed = true;
+          },
+        };
+        state.terminals.push(terminal);
+        return terminal;
       },
       createOutputChannel() {
         return { append() {}, appendLine() {}, dispose() {} };

@@ -75,6 +75,16 @@
         "category": "Oskel"
       },
       {
+        "command": "oskel.runFile",
+        "title": "Run file",
+        "category": "Oskel"
+      },
+      {
+        "command": "oskel.buildFile",
+        "title": "Build file",
+        "category": "Oskel"
+      },
+      {
         "command": "oskel.previewUi",
         "title": "Preview UI",
         "category": "Oskel"
@@ -102,6 +112,14 @@
           "when": "editorLangId == oskel"
         },
         {
+          "command": "oskel.runFile",
+          "when": "editorLangId == oskel"
+        },
+        {
+          "command": "oskel.buildFile",
+          "when": "editorLangId == oskel"
+        },
+        {
           "command": "oskel.previewUi",
           "when": "editorLangId == oskel"
         },
@@ -119,6 +137,16 @@
         }
       ],
       "editor/context": [
+        {
+          "command": "oskel.runFile",
+          "when": "editorLangId == oskel",
+          "group": "navigation"
+        },
+        {
+          "command": "oskel.buildFile",
+          "when": "editorLangId == oskel",
+          "group": "navigation"
+        },
         {
           "command": "oskel.previewUi",
           "when": "editorLangId == oskel",

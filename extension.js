@@ -28,6 +28,7 @@ const uiDesign = require('./src/ui-design.js');
 const { SaveGuard } = require('./src/save-guard.js');
 const { LspClient, resolveLspBinary } = require('./src/lsp-client.js');
 const format = require('./src/format.js');
+const run = require('./src/run.js');
 
 const LANGUAGE = 'oskel';
 const CONFIG = 'oskel.check';
@@ -266,6 +267,52 @@ function applyFormatterSetting() {
     formatterRegistration.dispose();
     formatterRegistration = null;
   }
+}
+
+// One terminal per file, reused across runs: the second run of a file appends to
+// the terminal the user already has instead of stacking a new one for every run.
+const terminals = new Map();
+
+// The engine reads the program from disk, so the buffer is saved first: running
+// what the editor shows is what the user means, and an unsaved buffer would run
+// the previous version.
+async function runInTerminal(kind, document) {
+  const verb = kind === 'build' ? 'build' : 'run';
+  if (!document || document.languageId !== LANGUAGE) {
+    vscode.window.showErrorMessage(`Oskel: open an Oskel file to ${verb} it.`);
+    return;
+  }
+  if (document.isDirty) {
+    try {
+      await document.save();
+    } catch (error) {
+      vscode.window.showErrorMessage(`Oskel: cannot save before the ${verb} (${error.message}).`);
+      return;
+    }
+  }
+  const file = document.uri.fsPath;
+  let terminal = terminals.get(file);
+  if (!terminal) {
+    // The file's own directory, so a program that opens a path relative to
+    // itself behaves the way it does when the command is typed by hand.
+    terminal = vscode.window.createTerminal({
+      name: `Oskel: ${path.basename(file)}`,
+      cwd: path.dirname(file),
+    });
+    terminals.set(file, terminal);
+  }
+  terminal.show();
+  terminal.sendText(run.commandFor(kind, resolveBinary(), file), true);
+}
+
+function runFile() {
+  const editor = vscode.window.activeTextEditor;
+  return runInTerminal('run', editor && editor.document);
+}
+
+function buildFile() {
+  const editor = vscode.window.activeTextEditor;
+  return runInTerminal('build', editor && editor.document);
 }
 
 // One preview panel per file. Re-running the preview of an open panel paints the
@@ -622,6 +669,8 @@ function activate(context) {
     }),
 
     vscode.commands.registerCommand('oskel.checkFile', checkActiveFile),
+    vscode.commands.registerCommand('oskel.runFile', runFile),
+    vscode.commands.registerCommand('oskel.buildFile', buildFile),
     vscode.commands.registerCommand('oskel.previewUi', previewUi),
     vscode.commands.registerCommand('oskel.designUi', designUi),
     vscode.commands.registerCommand('oskel.clearDiagnostics', () => collection.clear()),
