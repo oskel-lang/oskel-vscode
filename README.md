@@ -40,9 +40,9 @@ no `===`, no `!==`, no `->`, and no `<<=`, `>>=`, `&=`, `|=` or `^=`.
 
 ## Diagnostics
 
-Saving an `.oskl` file runs the compiler in check mode (`oskel -c`) and shows
-what it reports as editor diagnostics, so a type error is a squiggle on the line
-that caused it instead of a message in a terminal:
+Opening or saving an `.oskl` file runs the compiler in check mode (`oskel -c`)
+and shows what it reports as editor diagnostics, so a type error is a squiggle
+on the line that caused it instead of a message in a terminal:
 
 ```
 bad.oskl:3:7: error: cannot assign 'string' to 'int' in 'x'
@@ -50,20 +50,27 @@ bad.oskl:3:7: error: cannot assign 'string' to 'int' in 'x'
 
 becomes an error at line 3, column 7, sourced as `oskel` in the Problems panel.
 Warnings are shown as warnings (an unused `@MustUse` result, for example). A
-check costs about 2 ms, so one per save is free.
+check costs about 2 ms, so one per open and one per save is free.
 
-The save-time check talks to the compiler directly: it already prints
+The result also lands in the status bar, which reports the file you are looking
+at and nothing else: `$(circle-outline) Oskel` until the file has been checked,
+`$(check) Oskel` when it is clean, and `$(error) Oskel 2` in red (or
+`$(warning) Oskel 1` in yellow) when it is not. Switching tabs switches the
+count, so a stale number from another file is never on screen. Clicking the item
+checks the active file.
+
+The check talks to the compiler directly: it already prints
 `file:line:col: severity: message` and exits 65, which is everything a
 diagnostic needs. Hover, completion, go-to-definition and rename come from the
 engine's own language server, `oskel-lsp`, through *Oskel: Start Language
-Server*; without it installed, the save-time check is the whole surface.
+Server*; without it installed, the check is the whole surface.
 
 ### Settings
 
 | Setting | Default | Meaning |
 | --- | --- | --- |
 | `oskel.check.enable` | `true` | Report diagnostics at all. |
-| `oskel.check.onSave` | `true` | Check on every save. |
+| `oskel.check.onSave` | `true` | Check on every save. A file is also checked when it is opened; `oskel.check.enable` turns both off. |
 | `oskel.check.path` | `""` | The compiler, for the check and the formatter. Empty means the `oskel` on `PATH`; a relative path is resolved against the first workspace folder. |
 | `oskel.format.enable` | `true` | Format with `oskel fmt`, which is what `Format Document` and `editor.formatOnSave` run. |
 
@@ -269,6 +276,7 @@ supported way to install a build. To produce the package yourself,
 | `test/ui-design.test.js` | `node --test` over the design model and the generator, which is compiled and run so the dump is compared with the tree. |
 | `test/format.test.js` | `node --test` over the edit arithmetic, the real `oskel fmt` run and the registration that reaches it. |
 | `test/run.test.js` | `node --test` over the command line, the quoting and the terminal reuse. |
+| `test/status.test.js` | `node --test` over the status bar states and the check that opening a file starts. |
 
 ## Keeping it in step with the compiler
 

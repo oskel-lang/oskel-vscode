@@ -59,6 +59,10 @@ let lspClient = null;
 // would make the editor ask which one to use, so this one is disposed then.
 let formatterRegistration = null;
 
+// The check reports itself in the status bar; the item is created on activation
+// and shows the active file's own result.
+let statusBar = null;
+
 function config() {
   const settings = vscode.workspace.getConfiguration(CONFIG);
   return {
@@ -182,6 +186,7 @@ async function check(document) {
 
   if (error && error.code === 'ENOENT') {
     collection.delete(document.uri);
+    refreshStatusBar();
     reportMissingBinary(error);
     return;
   }
@@ -207,10 +212,12 @@ async function check(document) {
     );
     diagnostic.source = 'oskel';
     collection.set(document.uri, [diagnostic]);
+    refreshStatusBar();
     return;
   }
 
   collection.set(document.uri, toVscodeDiagnostics(found));
+  refreshStatusBar();
 }
 
 // `check` is async and its callers are event handlers, which VS Code does not
@@ -223,8 +230,54 @@ function checkSafely(document) {
 }
 
 function checkActiveFile() {
+  return checkSafely(activeDocument());
+}
+
+function activeDocument() {
   const editor = vscode.window.activeTextEditor;
-  return checkSafely(editor && editor.document);
+  return editor && editor.document;
+}
+
+// The status bar answers the question a file raises as soon as it is opened --
+// does this compile? -- and it reads the collection for the *active* file, so
+// switching tabs never shows another file's count.
+function updateStatusBar(document) {
+  if (!statusBar) return;
+  if (!document || document.languageId !== LANGUAGE || document.uri.scheme !== 'file') {
+    statusBar.hide();
+    return;
+  }
+  const found = collection.get(document.uri);
+  const errors = found
+    ? found.filter((item) => item.severity === vscode.DiagnosticSeverity.Error).length
+    : 0;
+  const warnings = found ? found.length - errors : 0;
+
+  if (!found) {
+    statusBar.text = '$(circle-outline) Oskel';
+    statusBar.tooltip = 'Oskel: not checked yet. Click to check.';
+  } else if (found.length === 0) {
+    statusBar.text = '$(check) Oskel';
+    statusBar.tooltip = 'Oskel: no problems.';
+  } else {
+    const counts = [];
+    if (errors) counts.push(`${errors} error${errors === 1 ? '' : 's'}`);
+    if (warnings) counts.push(`${warnings} warning${warnings === 1 ? '' : 's'}`);
+    statusBar.text = `$(${errors ? 'error' : 'warning'}) Oskel ${found.length}`;
+    statusBar.tooltip = `Oskel: ${counts.join(', ')}. Click to check again.`;
+  }
+  // The colour is the whole point of a status bar: a red strip reads as broken
+  // from across the room, before the count is read.
+  statusBar.backgroundColor = errors
+    ? new vscode.ThemeColor('statusBarItem.errorBackground')
+    : warnings
+      ? new vscode.ThemeColor('statusBarItem.warningBackground')
+      : undefined;
+  statusBar.show();
+}
+
+function refreshStatusBar() {
+  return updateStatusBar(activeDocument());
 }
 
 // `oskel fmt` lays out the program it is handed, so the provider pipes the
@@ -647,9 +700,24 @@ function previewUi() {
 function activate(context) {
   collection = vscode.languages.createDiagnosticCollection(LANGUAGE);
   context.subscriptions.push(collection);
+  statusBar = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Left, 100);
+  statusBar.command = 'oskel.checkFile';
+  context.subscriptions.push(statusBar);
   applyFormatterSetting();
 
   context.subscriptions.push(
+    // Opening a file is when the question is asked, and a file that has never
+    // been saved in this session would otherwise show nothing at all. The
+    // promise is returned so a test can wait for the check the event starts.
+    vscode.workspace.onDidOpenTextDocument((document) => {
+      if (!config().enabled) return undefined;
+      return checkSafely(document);
+    }),
+
+    vscode.window.onDidChangeActiveTextEditor((editor) => {
+      updateStatusBar(editor && editor.document);
+    }),
+
     vscode.workspace.onDidSaveTextDocument((document) => {
       if (!config().onSave) return;
       if (saveGuard.consume(document.uri.toString())) return;
@@ -661,10 +729,14 @@ function activate(context) {
     vscode.workspace.onDidCloseTextDocument((document) => {
       collection.delete(document.uri);
       inFlight.delete(document.uri.toString());
+      refreshStatusBar();
     }),
 
     vscode.workspace.onDidChangeConfiguration((event) => {
-      if (event.affectsConfiguration(CONFIG) && !config().enabled) collection.clear();
+      if (event.affectsConfiguration(CONFIG) && !config().enabled) {
+        collection.clear();
+        refreshStatusBar();
+      }
       if (event.affectsConfiguration(FORMAT_CONFIG)) applyFormatterSetting();
     }),
 
@@ -673,9 +745,14 @@ function activate(context) {
     vscode.commands.registerCommand('oskel.buildFile', buildFile),
     vscode.commands.registerCommand('oskel.previewUi', previewUi),
     vscode.commands.registerCommand('oskel.designUi', designUi),
-    vscode.commands.registerCommand('oskel.clearDiagnostics', () => collection.clear()),
+    vscode.commands.registerCommand('oskel.clearDiagnostics', () => {
+      collection.clear();
+      refreshStatusBar();
+    }),
     vscode.commands.registerCommand('oskel.startLanguageServer', startLanguageServer)
   );
+
+  refreshStatusBar();
 }
 
 async function startLanguageServer() {

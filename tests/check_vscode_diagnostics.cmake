@@ -27,6 +27,11 @@
 # file* send to a terminal. A shell string is not an argument array, so
 # `test/run.test.js` covers the quoting and the terminal bookkeeping.
 #
+# The status bar reports the active file's diagnostics and opening a file starts
+# a check; `test/status.test.js` drives both through the stub, because a count
+# that belongs to another file, or a bar that stays red after the fix, is the
+# kind of thing only a state test catches.
+#
 # `src/save-guard.js` keeps a programmatic save from starting a second check.
 # Whether `onDidSaveTextDocument` arrives before or after `document.save()`
 # resolves is not documented, so both orderings are tested
@@ -59,9 +64,11 @@ set(preview_test "${extension_dir}/test/ui-preview.test.js")
 set(design_test "${extension_dir}/test/ui-design.test.js")
 set(format_test "${extension_dir}/test/format.test.js")
 set(run_test "${extension_dir}/test/run.test.js")
+set(status_test "${extension_dir}/test/status.test.js")
 set(vscode_stub "${extension_dir}/test/support/vscode-stub.js")
 foreach(required "${test_file}" "${guard_test}" "${wiring_test}" "${client_test}"
-        "${preview_test}" "${design_test}" "${format_test}" "${run_test}" "${vscode_stub}"
+        "${preview_test}" "${design_test}" "${format_test}" "${run_test}"
+        "${status_test}" "${vscode_stub}"
         "${extension_dir}/src/diagnostics.js" "${extension_dir}/src/save-guard.js"
         "${extension_dir}/src/lsp-client.js" "${extension_dir}/src/ui-preview.js"
         "${extension_dir}/src/ui-design.js" "${extension_dir}/src/format.js"
@@ -106,7 +113,7 @@ execute_process(
   COMMAND "${CMAKE_COMMAND}" -E env "OSKEL_BINARY=${oskel_binary}"
           "${OSKEL_NODE}" --test "${test_file}" "${guard_test}" "${wiring_test}"
           "${client_test}" "${preview_test}" "${design_test}" "${format_test}"
-          "${run_test}"
+          "${run_test}" "${status_test}"
   WORKING_DIRECTORY "${extension_dir}"
   RESULT_VARIABLE test_exit
   OUTPUT_VARIABLE test_out
