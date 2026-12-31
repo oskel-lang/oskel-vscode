@@ -60,6 +60,10 @@ function makeVscode() {
     }
   }
 
+  // The formatting provider builds its edit with `TextEdit.replace`, not with
+  // `new TextEdit`; the stub answers the factory the extension actually calls.
+  TextEdit.replace = (range, newText) => new TextEdit(range, newText);
+
   class CompletionItem {
     constructor(label, kind) {
       this.label = label;
@@ -237,8 +241,13 @@ function makeVscode() {
         };
       },
       registerDocumentFormattingEditProvider(selector, provider) {
-        state.formattingProviders.push({ selector, provider });
-        return { dispose() {} };
+        const registration = { selector, provider, disposed: false };
+        state.formattingProviders.push(registration);
+        return {
+          dispose() {
+            registration.disposed = true;
+          },
+        };
       },
       registerCompletionItemProvider(selector, provider, ...triggers) {
         state.completionProviders.push({ selector, provider, triggers });

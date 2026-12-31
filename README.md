@@ -2,12 +2,13 @@
 
 Language support for the [Oskel](https://github.com/yasmramos/Oskel)
 programming language (`.oskl`):
-syntax highlighting, editor configuration, snippets and compiler diagnostics.
+syntax highlighting, editor configuration, snippets, compiler diagnostics and
+formatting.
 
 This is a small, dependency-free extension: a language id, a TextMate grammar,
 an editor configuration, a snippet file and one CommonJS file that runs the
 compiler in check mode. No bundler and no runtime dependency; the only thing it
-needs is the `oskel` binary, and only for diagnostics.
+needs is the `oskel` binary, and only for diagnostics and formatting.
 
 ## What it highlights
 
@@ -63,7 +64,8 @@ Server*; without it installed, the save-time check is the whole surface.
 | --- | --- | --- |
 | `oskel.check.enable` | `true` | Report diagnostics at all. |
 | `oskel.check.onSave` | `true` | Check on every save. |
-| `oskel.check.path` | `""` | The compiler. Empty means the `oskel` on `PATH`; a relative path is resolved against the first workspace folder. |
+| `oskel.check.path` | `""` | The compiler, for the check and the formatter. Empty means the `oskel` on `PATH`; a relative path is resolved against the first workspace folder. |
+| `oskel.format.enable` | `true` | Format with `oskel fmt`, which is what `Format Document` and `editor.formatOnSave` run. |
 
 ### Commands
 
@@ -140,6 +142,26 @@ lays it out again when the window loop flushes it.
 it. Nothing is written before the export, so a session can be abandoned without
 touching the tree.
 
+## Formatting
+
+`Format Document` (`Shift+Alt+F`) runs the engine's own formatter, `oskel fmt`,
+so the file comes back in the layout `oskel fmt -w` would have written, keeping
+the line endings the file already uses. The
+buffer goes in on standard input and the result replaces it, so a file with
+unsaved edits is formatted as the editor shows it and nothing is written to disk
+behind your back. `editor.formatOnSave` works too: turn it on and every save
+leaves the file in the canonical layout.
+
+The layout is the compiler's, not the extension's -- the same program the
+`oskel fmt` command line runs -- so the editor cannot disagree with the tool.
+Strings and comments are untouched; only the spacing, the indentation and the
+line breaks change. A buffer that already is canonical produces no edit at all,
+which keeps the cursor, the selection and the undo stack where they were.
+
+`oskel.format.enable` turns the provider off. Starting *Oskel: Start Language
+Server* hands formatting to `oskel-lsp` and disposes the built-in provider, so
+the editor never has to ask which of two Oskel formatters to use.
+
 ## Editor configuration
 
 `language-configuration.json` supplies the comment tokens, the bracket pairs,
@@ -212,15 +234,17 @@ supported way to install a build. To produce the package yourself,
 | `language-configuration.json` | Comments, brackets, auto-closing pairs, indentation, folding. |
 | `syntaxes/oskel.tmLanguage.json` | The TextMate grammar. |
 | `snippets/oskel.json` | The snippets above. |
-| `extension.js` | Runs `oskel -c` on save and publishes the diagnostics; runs `--dump` for the UI preview. |
+| `extension.js` | Runs `oskel -c` on save and publishes the diagnostics; runs `--dump` for the UI preview; formats through `oskel fmt`. |
 | `src/ui-preview.js` | Parses the dump and renders the SVG, the widget tree and the inspector. No `vscode` import, so it is unit-tested. |
 | `src/ui-design.js` | The designer's model, the program it generates and the page it renders. No `vscode` import either. |
 | `src/diagnostics.js` | Parses the compiler's stderr into positions, converting its byte column to UTF-16. No `vscode` import, so it is unit-tested. |
 | `src/save-guard.js` | Keeps a programmatic save from starting a second check. Also `vscode`-free. |
+| `src/format.js` | Pipes the buffer through `oskel fmt -` and turns the answer into one whole-document edit. Also `vscode`-free. |
 | `test/diagnostics.test.js` | `node --test` over the parser, with real compiler output as fixtures. |
 | `test/save-guard.test.js` | `node --test` over both save-event orderings. |
 | `test/ui-preview.test.js` | `node --test` over the dump parser, the hit test, the SVG and the escape, plus the real compiler on the fixture. |
 | `test/ui-design.test.js` | `node --test` over the design model and the generator, which is compiled and run so the dump is compared with the tree. |
+| `test/format.test.js` | `node --test` over the edit arithmetic, the real `oskel fmt` run and the registration that reaches it. |
 
 ## Keeping it in step with the compiler
 

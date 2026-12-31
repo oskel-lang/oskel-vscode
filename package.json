@@ -147,12 +147,17 @@
         "oskel.check.path": {
           "type": "string",
           "default": "",
-          "description": "Path to the 'oskel' compiler. Empty uses the one on PATH; a relative path resolves against the first workspace folder. ('oskelc -c' writes a .oskc image, so the check runs the engine.)"
+          "description": "Path to the 'oskel' compiler, used by the check and the formatter. Empty uses the one on PATH; a relative path resolves against the first workspace folder. ('oskelc -c' writes a .oskc image, so the check runs the engine.)"
         },
         "oskel.lsp.path": {
           "type": "string",
           "default": "",
           "description": "Path to 'oskel-lsp'. Empty looks beside 'oskel.check.path' and then on PATH."
+        },
+        "oskel.format.enable": {
+          "type": "boolean",
+          "default": true,
+          "description": "Format an Oskel file with 'oskel fmt', which makes 'Format Document' and editor.formatOnSave work without the language server. Starting 'oskel-lsp' hands formatting over to it."
         }
       }
     },
