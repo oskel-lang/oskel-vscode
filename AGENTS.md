@@ -54,6 +54,11 @@ engine's generator, and the files here are regenerated from it.
 
 ## Releases
 
+The extension numbers its own versions. `package.json` starts at `0.1.0` and is
+the extension's version, not a copy of the engine's: the engine went to `0.8.0`
+before this repository published anything, and copying that number said the
+extension had seven releases it never had.
+
 A `v*` tag runs `.github/workflows/release.yml`: it packages the `.vsix`,
 attaches it to a GitHub release and, when the `VSCE_PAT` secret exists,
 publishes the same file to the Visual Studio Marketplace. The Marketplace half
