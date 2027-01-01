@@ -137,6 +137,10 @@ test('the program carries the state the canvas set', () => {
   assert.match(source, /value1\.set\(value\);/);
   assert.match(source, /_ = ui\.effect\(\(\) => \{/);
   assert.match(source, /root\.children = content\(\)\.children;/);
+  assert.match(source, /\n    return ui\.Column\(theme\.spacingMedium, \[/,
+    'the program indents four spaces, the width the editor declares');
+  assert.match(source, /\n        ui\.Text\(/,
+    "a container's children are indented one more level");
   assert.match(source, /ui\.Alert\("Something happened", nil\)/);
   assert.match(source, /ui\.Skeleton\(120, 16\)/);
   assert.match(source, /ui\.EmptyState\("Nothing here", "Nothing here yet\.", nil\)/);
