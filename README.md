@@ -270,10 +270,12 @@ are answered from the same model:
   `@MustUse`, `@Override`, `@Public`, `@Test`) and the `@interface`s the file
   declares.
 
-Anywhere else the list is the names in scope: what the file declares, and the
-`let`, `var`, `const` and loop names of the function the cursor is in -- a local
-of another function is not offered, and neither is a name starting with `$` or
-`__oskel`.
+Anywhere else the list is what is in scope -- what the file declares, the `let`,
+`var`, `const` and loop names of the function the cursor is in, and the words of
+the language: keywords, primitive types, constants and builtins. A local of
+another function is not offered, and neither is a name starting with `$` or
+`__oskel`. `self` is offered where a type is open, because that is where the
+compiler resolves it.
 
 A function completes with its signature as the detail, its `///` comment as the
 documentation, and a call with a tab stop per parameter:
@@ -289,12 +291,17 @@ a name the model does not know completes nothing rather than guessing: the
 members of a local variable would need the type checker, which is what the
 language server is for.
 
-What this deliberately does not do is repeat the language's vocabulary. The
-constructs are the snippets' job and the words the lexer knows are the grammar's,
-and both are checked against the engine in CI, so a keyword list copied into a
-completion provider would be a second source of truth that goes stale the first
-time the language grows. Words already in the document, and the language server,
-fill that gap.
+The words of the language are not written down in the completion provider either.
+`src/words.js` reads them from `syntaxes/oskel.tmLanguage.json` and classifies
+each one by the scope the grammar gives it, so a keyword, a primitive type, a
+constant or a builtin arrives here the moment the grammar gains it -- and the
+grammar is the copy that `tests/check_vscode_grammar.cmake` keeps in step with
+the compiler. A word a snippet already expands is not repeated: `fn`, `for` and
+`print` are the snippet, which writes the whole construct.
+
+That is what a file with nothing in it completes -- every word the grammar lists,
+`self` once a type is open -- with no model and no save needed. The names in scope sort above them: a local, then a declaration of
+the file, then a builtin or a constant, then a type, then a keyword.
 
 ## Editor configuration
 

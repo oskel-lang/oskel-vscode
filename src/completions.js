@@ -1,14 +1,13 @@
 'use strict';
 
-// Completion answers with what the compiler proved about this file: the names
-// it declares, the members of the type a dot follows, and the locals of the
-// function the cursor is in. Nothing here repeats the language's vocabulary --
-// the snippets carry the constructs and the grammar carries the words the lexer
-// knows, and both are checked against the engine -- so a name this file does not
-// declare is not offered by a list that could drift, it is offered by the editor
-// (words in the document) or by the language server.
+// Completion answers with what the compiler proved about this file -- the names
+// it declares, the members of the type a dot follows, the locals of the function
+// the cursor is in -- and with the words of the language, which come from the
+// grammar rather than from a list here (see `words.js`).
 //
 // Positions are the editor's: 0-based line and character.
+
+const { vocabulary } = require('./words.js');
 
 const ANNOTATIONS = ['Deprecated', 'MustUse', 'Override', 'Public', 'Test'];
 
@@ -27,6 +26,10 @@ const RANK = {
   enum: 3,
   interface: 3,
   annotation: 4,
+  builtin: 4,
+  constant: 4,
+  type: 5,
+  keyword: 6,
 };
 
 function isWordChar(character) {
@@ -247,7 +250,12 @@ function completionsAt(model, text, line, character) {
     item({ name, kind: 'variable', detail: 'local', code: name })
   );
   const declarations = (model || []).map(declarationItem);
-  return filter([...locals, ...declarations], prefix);
+  // `self` is an identifier the compiler resolves inside a class, so it is only
+  // a name in scope where one is open.
+  const words = vocabulary()
+    .filter((word) => word.name !== 'self' || innermost(scopes, TYPE_KINDS) !== '')
+    .map(item);
+  return filter([...locals, ...declarations, ...words], prefix);
 }
 
 module.exports = {

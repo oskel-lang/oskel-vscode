@@ -84,6 +84,10 @@ const SYMBOL_KINDS = {
 
 const COMPLETION_KINDS = {
   annotation: 'Interface',
+  builtin: 'Function',
+  constant: 'Constant',
+  keyword: 'Keyword',
+  type: 'Keyword',
   class: 'Class',
   struct: 'Struct',
   enum: 'Enum',
