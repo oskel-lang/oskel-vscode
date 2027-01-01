@@ -241,6 +241,15 @@ function stateCallback(name, parameter, type) {
   return `(${parameter}: ${type}) => { ${name}.set(${parameter}); }`;
 }
 
+/**
+ * One level of the generated program: four spaces, the width the editor
+ * declares and the width `oskel fmt` writes per brace level. The formatter
+ * indents braces only, so it pulls the elements of a container call back to
+ * their brace level; the scaffold still nests them, because a person reads and
+ * edits what it exports.
+ */
+const UNIT = '    ';
+
 function expression(node, indent, names) {
   switch (node.kind) {
     case 'Column':
@@ -296,13 +305,13 @@ function expression(node, indent, names) {
 
 function container(head, node, indent, names) {
   if (node.children.length === 0) return `${head}])`;
-  const inner = `${indent}  `;
+  const inner = indent + UNIT;
   const rows = node.children.map((child) => `${inner}${expression(child, inner, names)},\n`);
   return `${head}\n${rows.join('')}${indent}])`;
 }
 
 function singleChild(head, node, indent, names) {
-  const inner = `${indent}  `;
+  const inner = indent + UNIT;
   const child = node.children.length === 0
     ? 'ui.Spacer(0)'
     : expression(node.children[0], inner, names);
@@ -322,8 +331,8 @@ function toOskel(rootNode, width, height) {
       : node.value});`);
   }
   const view = names.size === 0 ? '' : `_ = ui.effect(() => {
-  root.children = content().children;
-  ui.layout(root, WIDTH, HEIGHT);
+${UNIT}root.children = content().children;
+${UNIT}ui.layout(root, WIDTH, HEIGHT);
 });
 
 `;
@@ -339,20 +348,20 @@ let theme = ui.darkTheme();
 var root = nil;
 ${state.length === 0 ? '' : state.join('\n') + '\n'}
 fn content(): any {
-  return ${expression(rootNode, '  ', names)};
+${UNIT}return ${expression(rootNode, UNIT, names)};
 }
 
 root = content();
 ${view}${layout}
 let argv = args();
 if (len(argv) > 0 && argv[0] == "--dump") {
-  print(json.stringify({
-    "width": WIDTH,
-    "height": HEIGHT,
-    "background": theme.background,
-    "commands": ui.commands(root),
-    "tree": ui.describe(root),
-  }));
+${UNIT}print(json.stringify({
+${UNIT}${UNIT}"width": WIDTH,
+${UNIT}${UNIT}"height": HEIGHT,
+${UNIT}${UNIT}"background": theme.background,
+${UNIT}${UNIT}"commands": ui.commands(root),
+${UNIT}${UNIT}"tree": ui.describe(root),
+${UNIT}}));
 }
 `;
 }
