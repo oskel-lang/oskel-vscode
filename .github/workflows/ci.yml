@@ -76,6 +76,15 @@ jobs:
                 -DOSKEL="$GITHUB_WORKSPACE/engine/build/oskel" \
                 -P tests/check_vscode_diagnostics.cmake
 
+      - name: The extension's own suite
+        # The stub tests: the diagnostic parser, the formatter, run/build, the
+        # outline, hover and completion, and the handover to `oskel-lsp` (a
+        # stand-in server in `test/support/fake-lsp.js`). They need the built
+        # compiler, which the step above already produced.
+        run: node --test test/*.test.js
+        env:
+          OSKEL_BINARY: ${{ github.workspace }}/engine/build/oskel
+
       - name: The icons match the engine's generator
         # The mark is generated from one piece of geometry in the engine, so the
         # extension carries a copy and this is what keeps the copy honest.

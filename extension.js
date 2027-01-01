@@ -521,6 +521,25 @@ async function provideFormattingEdits(document) {
   ];
 }
 
+// The server answers completion and hover for the whole project, so while it
+// runs these stand down: two providers list every name twice and the editor
+// shows both. They are what a user without the server gets.
+let completionRegistration = null;
+let hoverRegistration = null;
+
+// Formatting, completion and hover are the three things the server also
+// provides. Two providers of the same thing either make the editor ask which one
+// to use (formatting) or list every name twice (completion, hover), so the
+// built-in ones step aside while the server runs.
+function disposeBuiltInProviders() {
+  for (const registration of [formatterRegistration, completionRegistration, hoverRegistration]) {
+    if (registration) registration.dispose();
+  }
+  formatterRegistration = null;
+  completionRegistration = null;
+  hoverRegistration = null;
+}
+
 // Registration follows the setting: turned off, the editor is left with no
 // Oskel formatter at all rather than one that answers nothing.
 function applyFormatterSetting() {
@@ -918,22 +937,27 @@ function activate(context) {
   context.subscriptions.push(statusBar);
   applyFormatterSetting();
 
+  hoverRegistration = vscode.languages.registerHoverProvider(
+    { language: LANGUAGE },
+    { provideHover }
+  );
+  // A dot and an at sign are the two places where a completion is asked for and
+  // cannot be guessed: the members of a type, and an annotation.
+  completionRegistration = vscode.languages.registerCompletionItemProvider(
+    { language: LANGUAGE },
+    { provideCompletionItems: provideCompletions },
+    '.',
+    '@'
+  );
+
   context.subscriptions.push(
     vscode.languages.registerDocumentSymbolProvider(
       { language: LANGUAGE },
       { provideDocumentSymbols }
     ),
 
-    vscode.languages.registerHoverProvider({ language: LANGUAGE }, { provideHover }),
-
-    // A dot and an at sign are the two places where a completion is asked for
-    // and cannot be guessed: the members of a type, and an annotation.
-    vscode.languages.registerCompletionItemProvider(
-      { language: LANGUAGE },
-      { provideCompletionItems: provideCompletions },
-      '.',
-      '@'
-    ),
+    hoverRegistration,
+    completionRegistration,
 
     // Opening a file is when the question is asked, and a file that has never
     // been saved in this session would otherwise show nothing at all. The
@@ -997,12 +1021,7 @@ async function startLanguageServer() {
   try {
     await client.start();
     lspClient = client;
-    // The server registers its own formatter; two registered providers make the
-    // editor ask which one to use on every format.
-    if (formatterRegistration) {
-      formatterRegistration.dispose();
-      formatterRegistration = null;
-    }
+    disposeBuiltInProviders();
     vscode.window.showInformationMessage('Oskel: language server started.');
   } catch (error) {
     client.stop();
@@ -1015,10 +1034,7 @@ async function startLanguageServer() {
 function deactivate() {
   for (const token of inFlight.values()) if (token.kill) token.kill();
   inFlight.clear();
-  if (formatterRegistration) {
-    formatterRegistration.dispose();
-    formatterRegistration = null;
-  }
+  disposeBuiltInProviders();
   if (collection) collection.dispose();
   if (lspClient) {
     lspClient.stop();

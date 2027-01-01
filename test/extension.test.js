@@ -396,3 +396,43 @@ test('Design UI reports a compiler that cannot lay the design out', { skip }, as
   assert.match(render.status, /layout failed: cannot run/);
   fs.rmSync(dir, { recursive: true, force: true });
 });
+
+// `oskel-lsp` answers completion and hover for the whole project, so while it
+// runs the extension's own providers must not answer as well: the editor would
+// show every name twice. The stand-in server is the only way to test that
+// handover without a compiler, and it answers with a name no compiler produces.
+test('starting the language server hands completion and hover over to it', async () => {
+  const fake = path.join(__dirname, 'support', 'fake-lsp.js');
+  fs.chmodSync(fake, 0o755);
+  const { state, extension, command } = boot({});
+  // `oskel.lsp.path` is what the client spawns; the stub's configuration is flat.
+  state.config.path = fake;
+
+  assert.strictEqual(state.completionProviders.length, 1, 'the built-in provider, before');
+  assert.strictEqual(state.hoverProviders.length, 1);
+
+  await command('oskel.startLanguageServer')();
+
+  const builtInCompletion = state.completionProviders[0];
+  const builtInHover = state.hoverProviders[0];
+  assert.strictEqual(builtInCompletion.disposed, true, 'the built-in completion steps aside');
+  assert.strictEqual(builtInHover.disposed, true, 'and the built-in hover');
+
+  const server = state.completionProviders[state.completionProviders.length - 1];
+  assert.notStrictEqual(server, builtInCompletion);
+  assert.deepStrictEqual(server.triggers, ['.', '@']);
+  const items = await server.provider.provideCompletionItems(
+    { languageId: 'oskel', uri: { toString: () => 'file:///a.oskl' }, getText: () => '' },
+    { line: 0, character: 0 }
+  );
+  assert.deepStrictEqual(items.map((item) => item.label), ['desdeElServidor']);
+
+  const hover = state.hoverProviders[state.hoverProviders.length - 1];
+  const result = await hover.provider.provideHover(
+    { languageId: 'oskel', uri: { toString: () => 'file:///a.oskl' }, getText: () => '' },
+    { line: 0, character: 0 }
+  );
+  assert.strictEqual(result.contents, 'del servidor');
+
+  extension.deactivate();
+});

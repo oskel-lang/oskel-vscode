@@ -8,9 +8,12 @@
 
 const test = require('node:test');
 const assert = require('node:assert');
+const path = require('path');
 
 const { makeVscode } = require('./support/vscode-stub.js');
 const { LspClient } = require('../src/lsp-client.js');
+
+const FAKE_SERVER = path.join(__dirname, 'support', 'fake-lsp.js');
 
 function document(uri) {
   return { languageId: 'oskel', uri: { toString: () => uri }, version: 1, getText: () => '' };
@@ -185,4 +188,29 @@ test('navigation providers are registered', () => {
   assert.deepEqual(state.signatureHelpProviders[0].triggers, ['(', ',']);
   assert.equal(state.hoverProviders[0].selector.language, 'oskel');
   for (const disposable of client.disposables) disposable.dispose();
+});
+
+test('starting the client registers the server as the one who answers', async () => {
+  const { vscode, state } = makeVscode();
+  const client = new LspClient(vscode, FAKE_SERVER, null);
+  try {
+    await client.start();
+    assert.equal(state.completionProviders.length, 1);
+    assert.equal(state.hoverProviders.length, 1);
+
+    const items = await state.completionProviders[0].provider.provideCompletionItems(
+      document('file:///a.oskl'),
+      { line: 0, character: 0 }
+    );
+    assert.deepEqual(items.map((item) => item.label), ['desdeElServidor']);
+    assert.equal(items[0].kind, 2, 'LSP Function is VS Code Function');
+
+    const hover = await state.hoverProviders[0].provider.provideHover(
+      document('file:///a.oskl'),
+      { line: 0, character: 0 }
+    );
+    assert.equal(hover.contents, 'del servidor');
+  } finally {
+    client.stop();
+  }
 });
