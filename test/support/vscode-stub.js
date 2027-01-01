@@ -428,12 +428,22 @@ function makeVscode() {
         };
       },
       registerCompletionItemProvider(selector, provider, ...triggers) {
-        state.completionProviders.push({ selector, provider, triggers });
-        return { dispose() {} };
+        const registration = { selector, provider, triggers, disposed: false };
+        state.completionProviders.push(registration);
+        return {
+          dispose() {
+            registration.disposed = true;
+          },
+        };
       },
       registerHoverProvider(selector, provider) {
-        state.hoverProviders.push({ selector, provider });
-        return { dispose() {} };
+        const registration = { selector, provider, disposed: false };
+        state.hoverProviders.push(registration);
+        return {
+          dispose() {
+            registration.disposed = true;
+          },
+        };
       },
       registerDefinitionProvider(selector, provider) {
         state.definitionProviders.push({ selector, provider });

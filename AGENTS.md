@@ -40,6 +40,16 @@ The compiler counts its column in UTF-8 bytes and a VS Code `Range` counts
 UTF-16 code units; `byteColumnToUtf16` is what keeps the squiggle on the token.
 Do not "simplify" it back to a bare column.
 
+## The server is the only provider while it runs
+
+Formatting, completion and hover exist twice: `oskel-lsp` answers them for the
+whole project, and the extension answers them itself for a user who has no
+server. Starting the server disposes the built-in registrations, because two
+providers of the same thing either make the editor ask which one to use or list
+every name twice. `test/support/fake-lsp.js` is a stand-in server that speaks
+enough of the protocol to prove that handover; it answers with a name no
+compiler produces, so a test can tell whose reply it read.
+
 ## Icons
 
 `icons/` is generated. The mark has one source of truth,

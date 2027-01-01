@@ -70,7 +70,11 @@ The check talks to the compiler directly: it already prints
 `file:line:col: severity: message` and exits 65, which is everything a
 diagnostic needs. Hover, completion, go-to-definition and rename come from the
 engine's own language server, `oskel-lsp`, through *Oskel: Start Language
-Server*; without it installed, the check is the whole surface.
+Server*. While the server runs it is the one that answers completion, hover and
+formatting -- the extension's own providers are disposed -- because a second
+provider of the same thing makes the editor list every name twice, or ask which
+formatter to use. Without the server, the built-in providers are what the editor
+uses, and the check is the rest of the surface.
 
 ### Settings
 
@@ -191,7 +195,8 @@ which keeps the cursor, the selection and the undo stack where they were.
 
 `oskel.format.enable` turns the provider off. Starting *Oskel: Start Language
 Server* hands formatting to `oskel-lsp` and disposes the built-in provider, so
-the editor never has to ask which of two Oskel formatters to use.
+the editor never has to ask which of two Oskel formatters to use. Completion and
+hover go the same way: one provider each, and it is the server's.
 
 ## Running and building
 
@@ -289,7 +294,8 @@ doble   (): int                      doble()
 The list is filtered by what is being typed, without regard to case. A dot after
 a name the model does not know completes nothing rather than guessing: the
 members of a local variable would need the type checker, which is what the
-language server is for.
+language server is for -- and when it runs, it is the one that answers, with the
+whole project in view.
 
 The words of the language are not written down in the completion provider either.
 `src/words.js` reads them from `syntaxes/oskel.tmLanguage.json` and classifies
