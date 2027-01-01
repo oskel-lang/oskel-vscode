@@ -386,3 +386,66 @@ test('hovering in a file that is not on disk shows nothing', { skip }, async () 
 
   assert.strictEqual(hover, undefined);
 });
+
+test('a struct is a declaration, and its fields are its children', () => {
+  const symbols = parseDocsModel(
+    model([
+      {
+        kind: 'struct',
+        name: 'Caja',
+        doc: 'A box.',
+        typeParams: [],
+        fields: [{ name: 'ancho', type: 'int', doc: '', line: 2, col: 3 }],
+        line: 1,
+        col: 1,
+      },
+      {
+        kind: 'struct',
+        name: 'Par',
+        doc: '',
+        typeParams: ['T'],
+        fields: [],
+        line: 5,
+        col: 1,
+      },
+    ])
+  );
+
+  assert.strictEqual(symbols.length, 2);
+  assert.strictEqual(symbols[0].kind, 'struct');
+  assert.strictEqual(symbols[0].code, 'struct Caja');
+  assert.strictEqual(symbols[0].children[0].kind, 'field');
+  assert.strictEqual(symbols[1].detail, '<T>', 'the type parameters are part of the spelling');
+  assert.strictEqual(symbols[1].code, 'struct Par<T>');
+});
+
+test('completing after a dot offers the members of the type', { skip }, async () => {
+  // The model is of the file on disk, the position is in the buffer: a dot on
+  // its own is not a program, so the file that parses is the saved one.
+  const text = [...SOURCE, 'Punto.', ''].join('\n');
+  const file = writeTemp('sym.oskl', SOURCE);
+  const { vscode, state } = makeVscode();
+  state.config = { path: BINARY };
+  const extension = loadExtension(vscode);
+  extension.activate({ subscriptions: [] });
+  assert.deepStrictEqual(state.completionProviders[0].triggers, ['.', '@']);
+
+  const document = {
+    languageId: 'oskel',
+    uri: { scheme: 'file', fsPath: file, toString: () => `file://${file}` },
+    getText: () => text,
+  };
+  const line = text.split('\n').indexOf('Punto.');
+  const items = await state.completionProviders[0].provider.provideCompletionItems(document, {
+    line,
+    character: 'Punto.'.length,
+  });
+
+  assert.deepStrictEqual(items.map((item) => item.label), ['x', 'move']);
+  assert.strictEqual(items[0].kind, vscode.CompletionItemKind.Field);
+  assert.strictEqual(items[1].kind, vscode.CompletionItemKind.Method);
+  assert.strictEqual(items[1].detail, '(dx: int): void');
+  assert.strictEqual(items[1].insertText.value, 'move(${1:dx})');
+  assert.strictEqual(items[1].documentation.value, '```oskel\nfn move(dx: int): void\n```');
+  assert.deepStrictEqual([items[0].sortText, items[1].sortText], ['0x', '0move']);
+});

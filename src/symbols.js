@@ -87,6 +87,32 @@ function classNode(declaration) {
   };
 }
 
+function structNode(declaration) {
+  const typeParams = (declaration.typeParams || []).length
+    ? `<${declaration.typeParams.join(', ')}>`
+    : '';
+  const fields = (declaration.fields || []).map((field) => ({
+    name: field.name,
+    kind: 'field',
+    detail: field.type || '',
+    code: `${field.name}: ${field.type || 'any'}`,
+    doc: field.doc || '',
+    line: field.line - 1,
+    character: field.col - 1,
+    children: [],
+  }));
+  return {
+    name: declaration.name,
+    kind: 'struct',
+    detail: typeParams,
+    code: `struct ${declaration.name}${typeParams}`,
+    doc: declaration.doc || '',
+    line: declaration.line - 1,
+    character: declaration.col - 1,
+    children: fields,
+  };
+}
+
 function enumNode(declaration) {
   const members = (declaration.members || []).map((member) => ({
     name: member.name,
@@ -132,6 +158,8 @@ function toNode(declaration) {
       return classNode(declaration);
     case 'enum':
       return enumNode(declaration);
+    case 'struct':
+      return structNode(declaration);
     case 'interface':
       return interfaceNode(declaration);
     case 'function':
