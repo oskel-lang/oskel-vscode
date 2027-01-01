@@ -8,6 +8,7 @@ const test = require('node:test');
 const assert = require('node:assert');
 
 const { completionsAt, openScopes, prefixAt, receiverAt } = require('../src/completions.js');
+const { vocabulary } = require('../src/words.js');
 const { parseDocsModel } = require('../src/symbols.js');
 
 const SOURCE = [
@@ -92,7 +93,8 @@ function itemAt(text, needle, label) {
 
 test('completes the names the file declares, and the locals of the function', () => {
   const text = SOURCE.replace('    print(c.ancho);', '    print(c.ancho);\n    ');
-  assert.deepStrictEqual(labelsAt(text, 'print(c.ancho);\n    '), [
+  const labels = labelsAt(text, 'print(c.ancho);\n    ');
+  assert.deepStrictEqual(labels.slice(0, 10), [
     'local',
     'c',
     'add',
@@ -104,6 +106,7 @@ test('completes the names the file declares, and the locals of the function', ()
     'TOPE',
     'main',
   ]);
+  assert.ok(labels.length > 10, 'and then the words of the language');
 });
 
 test('a function is offered with its signature, its doc and a call to fill', () => {
@@ -212,7 +215,7 @@ test('a local is a variable, and the global of the same name wins once', () => {
 
 test('a prefix filters without regard to case', () => {
   const text = SOURCE.replace('    let local', '    ca');
-  assert.deepStrictEqual(labelsAt(text, '    ca'), ['Caja']);
+  assert.deepStrictEqual(labelsAt(text, '    ca'), ['Caja', 'case']);
 });
 
 test('a brace in a string or a comment does not open a scope', () => {
@@ -267,10 +270,10 @@ test('a private name is not offered', () => {
       ],
     })
   );
-  assert.deepStrictEqual(
-    completionsAt(model, '', 0, 0).map((item) => item.label),
-    ['visible']
-  );
+  const labels = completionsAt(model, '', 0, 0).map((item) => item.label);
+  assert.ok(labels.includes('visible'));
+  assert.ok(!labels.includes('$builder'));
+  assert.ok(!labels.includes('__oskel_hidden'));
 });
 
 test('a top-level let is the model variable, not a local of a function', () => {
@@ -278,4 +281,52 @@ test('a top-level let is the model variable, not a local of a function', () => {
   const items = completionsAt(MODEL, text, 1, 0).filter((item) => item.label === 'global');
   assert.strictEqual(items.length, 1, 'a top-level name is offered once');
   assert.strictEqual(items[0].detail, 'let: int', 'with the type the compiler printed');
+});
+
+test('the words of the language come from the grammar, classified by their scope', () => {
+  const kind = (label) => vocabulary().find((word) => word.name === label).kind;
+  assert.strictEqual(kind('case'), 'keyword', 'keyword.control');
+  assert.strictEqual(kind('const'), 'keyword', 'storage.type');
+  assert.strictEqual(kind('int'), 'type', 'support.type.primitive');
+  assert.strictEqual(kind('true'), 'constant', 'constant.language');
+  assert.strictEqual(kind('len'), 'builtin', 'support.function.builtin');
+  assert.strictEqual(kind('self'), 'keyword', 'variable.language.self');
+  assert.ok(kind('randomBytes'), 'a builtin the grammar gained last keeps arriving here');
+});
+
+test('a file the compiler has not seen still completes the words of the language', () => {
+  const labels = completionsAt([], '', 0, 0).map((item) => item.label);
+  assert.ok(labels.includes('int'), 'a primitive type');
+  assert.ok(labels.includes('len'), 'a builtin');
+  assert.ok(labels.includes('true'), 'a constant');
+  assert.ok(labels.includes('case'), 'a keyword no snippet expands');
+  assert.ok(!labels.includes('fn'), 'the snippet already writes `fn`');
+  assert.ok(!labels.includes('for'), 'the snippet already writes `for`');
+  assert.ok(!labels.includes('print'), 'the snippet already writes `print`');
+});
+
+test('a declaration wins over a word of the language with the same name', () => {
+  const model = parseDocsModel(
+    JSON.stringify({
+      declarations: [{ kind: 'function', name: 'len', params: [], returnType: 'int', line: 1, col: 1 }],
+    })
+  );
+  const items = completionsAt(model, '', 0, 0).filter((item) => item.label === 'len');
+  assert.strictEqual(items.length, 1);
+  assert.strictEqual(items[0].kind, 'function');
+  assert.strictEqual(items[0].insertText, 'len()');
+});
+
+test('self is a name only where a type is open', () => {
+  const inside = ['class Caja {', '    ancho: int;', '    '].join('\n');
+  assert.ok(labelsAt(inside, 'ancho: int;\n    ').includes('self'));
+  assert.ok(!completionsAt([], 'let x = 1;\n', 1, 0).some((item) => item.label === 'self'));
+});
+
+test('the names in scope sort before the words of the language', () => {
+  const items = completionsAt(MODEL, '', 0, 0);
+  const sortOf = (label) => items.find((item) => item.label === label).sortText;
+  assert.ok(sortOf('add') < sortOf('Caja'), 'a function before a type of the file');
+  assert.ok(sortOf('Caja') < sortOf('len'), 'a declaration before a builtin');
+  assert.ok(sortOf('len') < sortOf('case'), 'a builtin before a keyword');
 });

@@ -449,3 +449,27 @@ test('completing after a dot offers the members of the type', { skip }, async ()
   assert.strictEqual(items[1].documentation.value, '```oskel\nfn move(dx: int): void\n```');
   assert.deepStrictEqual([items[0].sortText, items[1].sortText], ['0x', '0move']);
 });
+
+test('a file the compiler has not seen still completes the words of the language', { skip }, async () => {
+  const { vscode, state } = makeVscode();
+  state.config = { path: BINARY };
+  const extension = loadExtension(vscode);
+  extension.activate({ subscriptions: [] });
+
+  const items = await state.completionProviders[0].provider.provideCompletionItems(
+    {
+      languageId: 'oskel',
+      uri: { scheme: 'file', fsPath: '/tmp/oskel-no-such-file.oskl', toString: () => 'file:///x' },
+      getText: () => '',
+    },
+    { line: 0, character: 0 }
+  );
+
+  const byLabel = (label) => items.find((item) => item.label === label);
+  assert.strictEqual(byLabel('int').kind, vscode.CompletionItemKind.Keyword);
+  assert.strictEqual(byLabel('int').detail, 'type');
+  assert.strictEqual(byLabel('len').kind, vscode.CompletionItemKind.Function);
+  assert.strictEqual(byLabel('true').kind, vscode.CompletionItemKind.Constant);
+  assert.strictEqual(byLabel('case').kind, vscode.CompletionItemKind.Keyword);
+  assert.strictEqual(byLabel('case').documentation, undefined, 'a word has nothing to document');
+});
