@@ -232,7 +232,8 @@ the auto-closing pairs (including `/* */`), the indentation rules (a line that
 opens `{`, `(` or `[` indents the next one, and a closing bracket dedents) and
 the `// region` folding markers.
 
-`package.json` also sets per-language editor defaults: two-space indentation,
+`package.json` also sets per-language editor defaults: four-space indentation,
+the same width `oskel fmt` writes,
 `insertSpaces`, no indentation guessing, bracket-pair guides and a space after
 `//`. These apply only to `.oskl` files and can be overridden per workspace.
 

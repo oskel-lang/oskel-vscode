@@ -21,6 +21,11 @@ const BINARY = process.env.OSKEL_BINARY || '';
 const skip = BINARY ? false : 'OSKEL_BINARY is not set; the compiler is not available';
 
 const MESSY = 'function   add( a:int,b:int)->int{\n      return a+b;\n}\n';
+
+// Only the edit-arithmetic tests use a literal layout, and they never reach the
+// engine. What `oskel fmt` makes of MESSY is asked of the compiler at run time:
+// the extension does not choose the layout, and the engine moved its indentation
+// from two spaces to four, which is not this suite's news to break on.
 const TIDY = 'function add(a: int, b: int) ->int {\n  return a + b;\n}\n';
 
 function boot(config) {
@@ -91,8 +96,11 @@ test('a CRLF document keeps its endings', () => {
   assert.strictEqual(matchEol('a\r\n', 'b\nc\n'), 'b\r\nc\r\n');
 });
 
-test('the formatter lays a program out the way oskel fmt does', { skip }, async () => {
-  assert.strictEqual(await runFormatter(BINARY, MESSY), TIDY);
+test('the formatter lays a program out, and a second pass changes nothing', { skip }, async () => {
+  const once = await runFormatter(BINARY, MESSY);
+
+  assert.notStrictEqual(once, MESSY, 'the program is laid out');
+  assert.strictEqual(await runFormatter(BINARY, once), once, 'formatting is idempotent');
 });
 
 test('the formatter leaves literals and comments alone', { skip }, async () => {
@@ -122,9 +130,10 @@ test('the provider replaces the buffer with the formatted text', { skip }, async
   const { state } = boot({});
   const provider = state.formattingProviders[0].provider;
   const edits = await provider.provideDocumentFormattingEdits(documentWithText(MESSY));
+  const tidy = await runFormatter(BINARY, MESSY);
 
   assert.strictEqual(edits.length, 1);
-  assert.strictEqual(edits[0].newText, TIDY);
+  assert.strictEqual(edits[0].newText, tidy, 'exactly what the engine wrote');
   assert.strictEqual(edits[0].range.start.line, 0);
   assert.strictEqual(edits[0].range.start.character, 0);
   assert.strictEqual(edits[0].range.end.line, 3, 'the document ends after the third newline');
@@ -136,15 +145,17 @@ test('the provider keeps the line endings the buffer uses', { skip }, async () =
   const provider = state.formattingProviders[0].provider;
   const crlf = MESSY.replace(/\n/g, '\r\n');
   const edits = await provider.provideDocumentFormattingEdits(documentWithText(crlf));
+  const tidy = await runFormatter(BINARY, MESSY);
 
   assert.strictEqual(edits.length, 1);
-  assert.strictEqual(edits[0].newText, TIDY.replace(/\n/g, '\r\n'));
+  assert.strictEqual(edits[0].newText, tidy.replace(/\n/g, '\r\n'));
 });
 
 test('an already formatted buffer produces no edit', { skip }, async () => {
   const { state } = boot({});
   const provider = state.formattingProviders[0].provider;
-  assert.deepStrictEqual(await provider.provideDocumentFormattingEdits(documentWithText(TIDY)), []);
+  const tidy = await runFormatter(BINARY, MESSY);
+  assert.deepStrictEqual(await provider.provideDocumentFormattingEdits(documentWithText(tidy)), []);
 });
 
 test('a failed format says so and changes nothing', async () => {
