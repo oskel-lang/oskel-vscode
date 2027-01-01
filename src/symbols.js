@@ -8,7 +8,9 @@
 // show.
 //
 // Positions are converted to 0-based here, the way the editor counts, so the
-// provider is a mapping and nothing else.
+// provider is a mapping and nothing else. Each node also carries `code`, the
+// declaration written the way it would be typed, and the `///` comment above it,
+// which is what the hover shows.
 
 const path = require('path');
 const { execFile } = require('child_process');
@@ -25,10 +27,13 @@ function signature(params, returnType) {
 }
 
 function functionNode(declaration, kind) {
+  const detail = signature(declaration.params, declaration.returnType);
   return {
     name: declaration.name,
     kind,
-    detail: signature(declaration.params, declaration.returnType),
+    detail,
+    code: `fn ${declaration.name}${detail}`,
+    doc: declaration.doc || '',
     line: declaration.line - 1,
     character: declaration.col - 1,
     children: [],
@@ -36,11 +41,14 @@ function functionNode(declaration, kind) {
 }
 
 function variableNode(declaration) {
+  const binding = declaration.binding || 'let';
   const type = declaration.type ? `: ${declaration.type}` : '';
   return {
     name: declaration.name,
     kind: 'variable',
-    detail: `${declaration.binding || 'let'}${type}`,
+    detail: `${binding}${type}`,
+    code: `${binding} ${declaration.name}${type}`,
+    doc: declaration.doc || '',
     line: declaration.line - 1,
     character: declaration.col - 1,
     children: [],
@@ -57,6 +65,8 @@ function classNode(declaration) {
     name: field.name,
     kind: 'field',
     detail: field.type || '',
+    code: `${field.name}: ${field.type || 'any'}`,
+    doc: field.doc || '',
     line: field.line - 1,
     character: field.col - 1,
     children: [],
@@ -64,10 +74,13 @@ function classNode(declaration) {
   const methods = (declaration.methods || []).map((method) =>
     functionNode(method, 'method')
   );
+  const detail = inherits.join(' ');
   return {
     name: declaration.name,
     kind: 'class',
-    detail: inherits.join(' '),
+    detail,
+    code: `class ${declaration.name}${detail ? ' ' + detail : ''}`,
+    doc: declaration.doc || '',
     line: declaration.line - 1,
     character: declaration.col - 1,
     children: [...fields, ...methods],
@@ -79,6 +92,8 @@ function enumNode(declaration) {
     name: member.name,
     kind: 'enumMember',
     detail: `= ${member.value}`,
+    code: `${member.name} = ${member.value}`,
+    doc: member.doc || '',
     line: member.line - 1,
     character: member.col - 1,
     children: [],
@@ -87,6 +102,8 @@ function enumNode(declaration) {
     name: declaration.name,
     kind: 'enum',
     detail: '',
+    code: `enum ${declaration.name}`,
+    doc: declaration.doc || '',
     line: declaration.line - 1,
     character: declaration.col - 1,
     children: members,
@@ -101,6 +118,8 @@ function interfaceNode(declaration) {
     name: declaration.name,
     kind: 'interface',
     detail: '',
+    code: `interface ${declaration.name}`,
+    doc: declaration.doc || '',
     line: declaration.line - 1,
     character: declaration.col - 1,
     children: methods,
@@ -156,4 +175,38 @@ function readDocsModel(binary, file) {
   });
 }
 
-module.exports = { DOCS_TIMEOUT_MS, parseDocsModel, readDocsModel };
+// The word the cursor is on, with the span it covers. Hovering a name is the
+// only way to ask "what is this?", and the model's columns are not reliable
+// enough to answer it: some declarations start at their keyword, some at their
+// name, so the editor's own word is what gets matched.
+function wordAt(text, line, character) {
+  const source = (text || '').split('\n')[line];
+  if (!source) return { word: '', start: 0, end: 0 };
+  const isWord = (letter) => /[A-Za-z0-9_]/.test(letter || '');
+  let start = Math.min(character, source.length);
+  while (start > 0 && isWord(source[start - 1])) start -= 1;
+  let end = start;
+  while (end < source.length && isWord(source[end])) end += 1;
+  return { word: source.slice(start, end), start, end };
+}
+
+// Declarations nested in a class, an interface or an enum are searched too: the
+// word under the cursor is what identifies the node, so a member and its parent
+// on one line (`enum Color { Rojo }`) cannot be confused.
+function findDeclarationAt(symbols, line, word) {
+  if (!word) return null;
+  for (const node of symbols || []) {
+    if (node.line === line && node.name === word) return node;
+    const found = findDeclarationAt(node.children, line, word);
+    if (found) return found;
+  }
+  return null;
+}
+
+module.exports = {
+  DOCS_TIMEOUT_MS,
+  findDeclarationAt,
+  parseDocsModel,
+  readDocsModel,
+  wordAt,
+};

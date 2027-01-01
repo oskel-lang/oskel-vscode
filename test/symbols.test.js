@@ -14,7 +14,12 @@ const os = require('node:os');
 const path = require('node:path');
 
 const { makeVscode, loadExtension } = require('./support/vscode-stub.js');
-const { parseDocsModel, readDocsModel } = require('../src/symbols.js');
+const {
+  findDeclarationAt,
+  parseDocsModel,
+  readDocsModel,
+  wordAt,
+} = require('../src/symbols.js');
 
 const BINARY = process.env.OSKEL_BINARY || '';
 const skip = BINARY ? false : 'OSKEL_BINARY is not set; the compiler is not available';
@@ -287,4 +292,97 @@ test('a document that is not on disk has no outline', { skip }, async () => {
   });
 
   assert.deepStrictEqual(symbols, []);
+});
+
+test('the word under the cursor is the name, with its span', () => {
+  const text = '  let total = suma(1, 2);\n';
+  assert.deepStrictEqual(wordAt(text, 0, 6), { word: 'total', start: 6, end: 11 });
+  assert.deepStrictEqual(wordAt(text, 0, 10), { word: 'total', start: 6, end: 11 });
+  assert.deepStrictEqual(wordAt(text, 0, 16), { word: 'suma', start: 14, end: 18 });
+  assert.deepStrictEqual(wordAt(text, 0, 0), { word: '', start: 0, end: 0 }, 'indentation is not a word');
+  assert.deepStrictEqual(wordAt(text, 9, 0), { word: '', start: 0, end: 0 }, 'a line past the end');
+});
+
+test('a declaration is found by its name on its own line', () => {
+  const symbols = parseDocsModel(
+    model([
+      {
+        kind: 'class',
+        name: 'Punto',
+        doc: '',
+        extends: '',
+        implements: [],
+        fields: [{ name: 'x', type: 'int', doc: '', line: 2, col: 3 }],
+        methods: [],
+        line: 1,
+        col: 1,
+      },
+      {
+        kind: 'enum',
+        name: 'Color',
+        doc: '',
+        members: [{ name: 'Rojo', value: 0, doc: '', line: 4, col: 14 }],
+        line: 4,
+        col: 1,
+      },
+    ])
+  );
+
+  assert.strictEqual(findDeclarationAt(symbols, 0, 'Punto').kind, 'class');
+  assert.strictEqual(findDeclarationAt(symbols, 1, 'x').kind, 'field', 'a member is found through its class');
+  assert.strictEqual(findDeclarationAt(symbols, 3, 'Rojo').kind, 'enumMember', 'a member sharing its parent\'s line');
+  assert.strictEqual(findDeclarationAt(symbols, 3, 'Color').kind, 'enum');
+  assert.strictEqual(findDeclarationAt(symbols, 0, 'x'), null, 'the line has to match too');
+  assert.strictEqual(findDeclarationAt(symbols, 0, 'otra'), null);
+  assert.strictEqual(findDeclarationAt(symbols, 0, ''), null);
+});
+
+test('hovering a name shows its declaration and its doc comment', { skip }, async () => {
+  const file = writeTemp('sym.oskl', SOURCE);
+  const { vscode, state } = makeVscode();
+  state.config = { path: BINARY };
+  const extension = loadExtension(vscode);
+  extension.activate({ subscriptions: [] });
+  assert.strictEqual(state.hoverProviders.length, 1);
+  assert.deepStrictEqual(state.hoverProviders[0].selector, { language: 'oskel' });
+
+  const document = {
+    languageId: 'oskel',
+    uri: { scheme: 'file', fsPath: file, toString: () => `file://${file}` },
+    getText: () => SOURCE,
+  };
+  const provider = state.hoverProviders[0].provider;
+
+  const hover = await provider.provideHover(document, { line: 13, character: 4 });
+  assert.ok(hover, 'the name under the cursor is declared here');
+  assert.strictEqual(hover.contents.value, '```oskel\nfn suma(a: int, b: int): int\n```\n\nSuma dos enteros.');
+  assert.deepStrictEqual(
+    [hover.range.start.character, hover.range.end.character],
+    [3, 7],
+    'the hover covers the word'
+  );
+
+  const field = await provider.provideHover(document, { line: 1, character: 2 });
+  assert.strictEqual(field.contents.value, '```oskel\nx: int\n```', 'a field shows its type');
+
+  const nothing = await provider.provideHover(document, { line: 14, character: 4 });
+  assert.strictEqual(nothing, undefined, 'a usage of the name is not a declaration');
+});
+
+test('hovering in a file that is not on disk shows nothing', { skip }, async () => {
+  const { vscode, state } = makeVscode();
+  state.config = { path: BINARY };
+  const extension = loadExtension(vscode);
+  extension.activate({ subscriptions: [] });
+
+  const hover = await state.hoverProviders[0].provider.provideHover(
+    {
+      languageId: 'oskel',
+      uri: { scheme: 'file', fsPath: '/tmp/oskel-no-such-file.oskl', toString: () => 'file:///x' },
+      getText: () => 'let x = 1;\n',
+    },
+    { line: 0, character: 4 }
+  );
+
+  assert.strictEqual(hover, undefined);
 });
