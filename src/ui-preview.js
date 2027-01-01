@@ -196,21 +196,92 @@ function renderSvg(dump, selected) {
   return head + parts.join('');
 }
 
-/** The widget tree as indented rows, with the selected one marked. */
-function renderTree(dump, selected) {
-  if (!dump || !dump.tree) return '<div class="row muted">the program printed no tree</div>';
+/** The tree as a flat list of rows, in the order the preview paints them. */
+function treeRows(tree) {
   const rows = [];
   const walk = (node, path, depth) => {
-    const mark = node === selected ? ' sel' : '';
-    const indent = 6 + depth * 14;
-    rows.push(`<div class="row${mark}" data-path="${path}" style="padding-left:${indent}px">${escapeXml(node.kind)}  ${node.w} x ${node.h}</div>`);
+    rows.push({ node, path, depth });
     const children = node.children || [];
     children.forEach((child, index) => {
       walk(child, path === '' ? String(index) : `${path}.${index}`, depth + 1);
     });
   };
-  walk(dump.tree, '', 0);
-  return rows.join('');
+  if (tree) walk(tree, '', 0);
+  return rows;
+}
+
+/**
+ * The widget tree as indented rows, with the selected one marked.
+ *
+ * The rows are a `tree` of `treeitem`s rather than a list of clickable divs: the
+ * pane is read and driven with a keyboard too, and a row that only answers a
+ * mouse is a widget a screen reader cannot reach. One row holds the tab stop --
+ * the selected one, or the first when nothing is selected -- and the arrow keys
+ * move between them, which is the roving `tabindex` the tree pattern asks for.
+ */
+function renderTree(dump, selected) {
+  if (!dump || !dump.tree) {
+    return '<div class="row muted" role="none">the program printed no tree</div>';
+  }
+  const rows = treeRows(dump.tree);
+  const selectedIndex = rows.findIndex((row) => row.node === selected);
+  const stop = selectedIndex === -1 ? 0 : selectedIndex;
+  return rows
+    .map((row, index) => {
+      const mark = row.node === selected ? ' sel' : '';
+      const indent = 6 + row.depth * 14;
+      return `<div class="row${mark}" role="treeitem" aria-level="${row.depth + 1}" aria-selected="${row.node === selected}" tabindex="${index === stop ? 0 : -1}" data-path="${row.path}" style="padding-left:${indent}px">${escapeXml(row.node.kind)}  ${row.node.w} x ${row.node.h}</div>`;
+    })
+    .join('');
+}
+
+/**
+ * The script a pane uses to drive its tree: a click or `Enter` selects a row,
+ * the arrow keys and `Home`/`End` move between them, and a re-render keeps the
+ * focus where it was. The page it lands in has a `#tree` and a `post(message)`.
+ */
+function treeScript() {
+  return `  const tree = document.getElementById('tree');
+  const treeItems = () => Array.from(tree.querySelectorAll('[role="treeitem"]'));
+  const moveTo = (item) => {
+    treeItems().forEach((other) => { other.tabIndex = other === item ? 0 : -1; });
+    item.focus();
+  };
+  tree.addEventListener('click', (event) => {
+    const row = event.target.closest('[data-path]');
+    if (row) post({ type: 'selectPath', path: row.dataset.path });
+  });
+  tree.addEventListener('keydown', (event) => {
+    const current = event.target.closest('[role="treeitem"]');
+    if (!current) return;
+    if (event.key === 'Enter' || event.key === ' ') {
+      event.preventDefault();
+      post({ type: 'selectPath', path: current.dataset.path });
+      return;
+    }
+    const all = treeItems();
+    const at = all.indexOf(current);
+    let next = null;
+    if (event.key === 'ArrowDown') next = all[Math.min(at + 1, all.length - 1)];
+    else if (event.key === 'ArrowUp') next = all[Math.max(at - 1, 0)];
+    else if (event.key === 'Home') next = all[0];
+    else if (event.key === 'End') next = all[all.length - 1];
+    if (!next) return;
+    event.preventDefault();
+    moveTo(next);
+  });
+  // Replacing the rows throws the focused element away, and a keyboard user who
+  // selects a widget would otherwise land back at the top of the page.
+  const swapTree = (html) => {
+    const focused = document.activeElement && document.activeElement.dataset
+      ? document.activeElement.dataset.path
+      : undefined;
+    tree.innerHTML = html;
+    if (focused !== undefined) {
+      const row = tree.querySelector('[data-path="' + focused + '"]');
+      if (row) row.focus();
+    }
+  };`;
 }
 
 /**
@@ -240,15 +311,17 @@ function renderHtml(dump, selected, options) {
   .row { padding: 2px 6px; cursor: pointer; white-space: nowrap; }
   .row:hover { background: #2a2d2e; }
   .row.sel { background: #094771; }
+  .row:focus-visible { outline: 1px solid #7fb2ff; outline-offset: -1px; }
   .muted { color: #888; }
   #inspector { margin: 0; padding: 8px; border-top: 1px solid #333; white-space: pre; font: 12px monospace; color: #ccc; }
 </style>
 </head>
 <body>
-<div id="svgwrap"><svg id="svg" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${height}" width="${width}" height="${height}">${svg}</svg></div>
-<div id="side"><div id="tree">${tree}</div><pre id="inspector">${escapeXml(sheet)}</pre></div>
+<div id="svgwrap"><svg id="svg" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="The program's window, ${width} by ${height} pixels" viewBox="0 0 ${width} ${height}" width="${width}" height="${height}">${svg}</svg></div>
+<div id="side"><div id="tree" role="tree" aria-label="Widget tree">${tree}</div><pre id="inspector" role="region" aria-label="Selected widget" aria-live="polite" aria-atomic="true">${escapeXml(sheet)}</pre></div>
 <script nonce="${nonce}">
   const vscode = acquireVsCodeApi();
+  const post = (message) => vscode.postMessage(message);
   const WIDTH = ${width};
   const HEIGHT = ${height};
   document.getElementById('svgwrap').addEventListener('click', (event) => {
@@ -260,15 +333,12 @@ function renderHtml(dump, selected, options) {
     const y = Math.round((event.clientY - box.top) * HEIGHT / box.height);
     vscode.postMessage({ type: 'select', x, y });
   });
-  document.getElementById('tree').addEventListener('click', (event) => {
-    const row = event.target.closest('[data-path]');
-    if (row) vscode.postMessage({ type: 'selectPath', path: row.dataset.path });
-  });
+${treeScript()}
   window.addEventListener('message', (event) => {
     const message = event.data;
     if (!message || message.type !== 'render') return;
     document.getElementById('svg').innerHTML = message.svg;
-    document.getElementById('tree').innerHTML = message.tree;
+    swapTree(message.tree);
     document.getElementById('inspector').textContent = message.inspector;
   });
 </script>
@@ -278,6 +348,8 @@ function renderHtml(dump, selected, options) {
 
 module.exports = {
   parseDump,
+  treeRows,
+  treeScript,
   colorOf,
   escapeXml,
   hitTest,

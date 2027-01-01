@@ -128,6 +128,19 @@ The dump is the program's output, so the preview paints the rectangles and the
 text the same way for any widget tree; it does not load images, and it
 approximates the font with the platform's sans-serif.
 
+Both the preview and the designer are usable without a mouse: the widget tree is
+a `tree` of `treeitem`s, one row holds the tab stop (the selected one, or the
+first), `Up`/`Down`/`Home`/`End` move between the rows, and `Enter` or `Space`
+selects the focused one -- which is what a screen reader announces, with each
+row's level and selection. The canvas is a labelled image (`role="img"`) because
+the tree is its accessible counterpart, the inspector is a polite live region so
+the properties of a new selection are read out, and the designer's status line is
+a `role="status"`. Re-rendering the rows puts the focus back where it was, so
+selecting a widget with the keyboard does not send the caret to the top of the
+page.
+
+![The widget tree with the keyboard focus on one row and the selected row below it](docs/preview-focus.png)
+
 ### UI designer
 
 *Oskel: Design UI* opens a designer beside the file: a palette of widget kinds,
@@ -146,7 +159,8 @@ selected text-bearing widget (Enter applies); `Add` appends the selected palette
 kind to the selected container (or to its parent, when a leaf is selected);
 `Delete` refuses the root and a single-child container's only child;
 `Duplicate` inserts a deep copy after the selected widget. A click on the
-canvas or a tree row selects the widget and the inspector shows its kind, its
+canvas or a tree row selects the widget -- as does `Enter` on a focused row, with
+the arrow keys moving between them -- and the inspector shows its kind, its
 label, its state and the frame the program gave it. A click on a `Checkbox`,
 `Switch` or `Chip` toggles it and a click on a `Slider` sets its value from the
 pointer, so the canvas repaints through the generated program. The export

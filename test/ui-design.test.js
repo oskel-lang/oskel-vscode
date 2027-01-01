@@ -273,8 +273,44 @@ test('the tree marks the selected path', () => {
   const root = design.root();
   const html = design.designTree(root, '1');
   assert.match(html, /data-path="0"/);
-  assert.match(html, /class="row sel" data-path="1"/);
+  assert.match(html, /class="row sel"[^>]*data-path="1"/);
   assert.match(html, /Button {2}&quot;Button&quot;/);
+});
+
+test('the tree rows are a keyboard-walkable tree', () => {
+  const root = design.root();
+  const rows = design.designTree(root, '1').match(/<div class="row[^>]*>/g);
+
+  assert.strictEqual(rows.length, 3);
+  for (const row of rows) {
+    assert.match(row, /role="treeitem"/);
+    assert.match(row, /aria-level="\d"/);
+  }
+  assert.strictEqual(rows.filter((row) => /tabindex="0"/.test(row)).length, 1);
+  assert.match(rows[2], /aria-selected="true"/, 'the selected row holds the tab stop');
+  assert.match(rows[2], /tabindex="0"/);
+  assert.match(rows[0], /aria-selected="false"/);
+  assert.match(rows[0], /tabindex="-1"/);
+});
+
+test('the page names its tree, its canvas and its status', () => {
+  const html = design.renderDesignHtml({
+    root: design.root(),
+    selectedPath: '',
+    selected: null,
+    dump: { width: 320, height: 200, background: 0xff000000, commands: [] },
+    dumpNode: null,
+    width: 320,
+    height: 200,
+    nonce: 'abc',
+  });
+
+  assert.match(html, /<div id="tree" role="tree" aria-label="Design tree">/);
+  assert.match(html, /<svg id="svg"[^>]*role="img" aria-label="The design's window, 320 by 200 pixels"/);
+  assert.match(html, /<pre id="inspector" role="region" aria-label="Selected widget" aria-live="polite"/);
+  assert.match(html, /<span id="status" role="status">/);
+  assert.match(html, /event\.key === 'ArrowDown'/);
+  assert.match(html, /swapTree\(message\.tree\)/);
 });
 
 test('the inspector reports the label and the frame', () => {
