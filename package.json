@@ -62,7 +62,7 @@
     "configurationDefaults": {
       "[oskel]": {
         "editor.insertSpaces": true,
-        "editor.tabSize": 2,
+        "editor.tabSize": 4,
         "editor.detectIndentation": false,
         "editor.guides.bracketPairs": true,
         "editor.comments.insertSpace": true
