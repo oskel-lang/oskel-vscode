@@ -428,19 +428,29 @@ function widgetAt(rootNode, dump, node) {
   return walk(rootNode, dump.tree);
 }
 
-/** The design tree as rows, marking the selected path. */
+/**
+ * The design tree as rows, marking the selected path. Same `tree`/`treeitem`
+ * shape as the preview's rows -- see `preview.renderTree` -- so the designer is
+ * driven with a keyboard the same way it is driven with a mouse.
+ */
 function designTree(rootNode, selectedPath) {
   const rows = [];
   const walk = (node, path, depth) => {
-    const mark = path === selectedPath ? ' sel' : '';
-    const label = node.text === null ? node.kind : `${node.kind}  "${node.text}"`;
-    rows.push(`<div class="row${mark}" data-path="${path}" style="padding-left:${6 + depth * 14}px">${preview.escapeXml(label)}</div>`);
+    rows.push({ node, path, depth });
     node.children.forEach((child, index) => {
       walk(child, path === '' ? String(index) : `${path}.${index}`, depth + 1);
     });
   };
   walk(rootNode, '', 0);
-  return rows.join('');
+  const selectedIndex = rows.findIndex((row) => row.path === selectedPath);
+  const stop = selectedIndex === -1 ? 0 : selectedIndex;
+  return rows
+    .map((row, index) => {
+      const mark = row.path === selectedPath ? ' sel' : '';
+      const label = row.node.text === null ? row.node.kind : `${row.node.kind}  "${row.node.text}"`;
+      return `<div class="row${mark}" role="treeitem" aria-level="${row.depth + 1}" aria-selected="${row.path === selectedPath}" tabindex="${index === stop ? 0 : -1}" data-path="${row.path}" style="padding-left:${6 + row.depth * 14}px">${preview.escapeXml(label)}</div>`;
+    })
+    .join('');
 }
 
 /** The property sheet of a design widget, with the frame the dump gave it. */
@@ -493,6 +503,8 @@ function renderDesignHtml(state) {
   .row { padding: 2px 6px; cursor: pointer; white-space: nowrap; }
   .row:hover { background: #2a2d2e; }
   .row.sel { background: #094771; }
+  .row:focus-visible { outline: 1px solid #7fb2ff; outline-offset: -1px; }
+  button:focus-visible, input:focus-visible { outline: 1px solid #7fb2ff; outline-offset: 1px; }
   #inspector { margin: 0; padding: 8px; border-top: 1px solid #333; white-space: pre; font: 12px monospace; color: #ccc; }
 </style>
 </head>
@@ -505,11 +517,11 @@ function renderDesignHtml(state) {
   <button class="action" id="down">Down</button>
   <button class="action" id="duplicate">Duplicate</button>
   <button class="action" id="export">Export to Oskel</button>
-  <span id="status">${preview.escapeXml(state.status || '')}</span>
+  <span id="status" role="status">${preview.escapeXml(state.status || '')}</span>
 </div>
 <div id="main">
-  <div id="svgwrap"><svg id="svg" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${state.width} ${state.height}" width="${state.width}" height="${state.height}">${svg}</svg></div>
-  <div id="side"><div id="tree">${tree}</div><pre id="inspector">${sheet}</pre></div>
+  <div id="svgwrap"><svg id="svg" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="The design's window, ${state.width} by ${state.height} pixels" viewBox="0 0 ${state.width} ${state.height}" width="${state.width}" height="${state.height}">${svg}</svg></div>
+  <div id="side"><div id="tree" role="tree" aria-label="Design tree">${tree}</div><pre id="inspector" role="region" aria-label="Selected widget" aria-live="polite" aria-atomic="true">${sheet}</pre></div>
 </div>
 <script nonce="${nonce}">
   const vscode = acquireVsCodeApi();
@@ -540,10 +552,7 @@ function renderDesignHtml(state) {
   document.getElementById('down').addEventListener('click', () => post({ type: 'move', delta: 1 }));
   document.getElementById('duplicate').addEventListener('click', () => post({ type: 'duplicate' }));
   document.getElementById('export').addEventListener('click', () => post({ type: 'export' }));
-  document.getElementById('tree').addEventListener('click', (event) => {
-    const row = event.target.closest('[data-path]');
-    if (row) post({ type: 'selectPath', path: row.dataset.path });
-  });
+${preview.treeScript()}
   document.getElementById('svgwrap').addEventListener('click', (event) => {
     const svg = document.getElementById('svg');
     if (!svg || !svg.contains(event.target)) return;
@@ -560,7 +569,7 @@ function renderDesignHtml(state) {
     if (!message) return;
     if (message.type === 'render') {
       document.getElementById('svg').innerHTML = message.svg;
-      document.getElementById('tree').innerHTML = message.tree;
+      swapTree(message.tree);
       document.getElementById('inspector').textContent = message.inspector;
       labelInput.disabled = !message.textEnabled;
       labelInput.value = message.textEnabled ? (message.text || '') : '';

@@ -189,9 +189,72 @@ test('the tree marks the selected row and keeps its path', () => {
   const html = ui.renderTree(dump, dump.tree.children[1]);
   assert.match(html, /data-path="0"/);
   assert.match(html, /data-path="1"/);
-  assert.match(html, /class="row sel" data-path="1"/);
+  assert.match(html, /class="row sel"[^>]*data-path="1"/);
   assert.match(html, /Button {2}320 x 35/);
   assert.match(ui.renderTree({ tree: null }, null), /no tree/);
+});
+
+test('the rows are a tree a keyboard can walk', () => {
+  const dump = sampleDump();
+  const html = ui.renderTree(dump, null);
+  const rows = html.match(/<div class="row[^>]*>/g);
+
+  assert.strictEqual(rows.length, 3);
+  for (const row of rows) {
+    assert.match(row, /role="treeitem"/);
+    assert.match(row, /aria-selected="(true|false)"/);
+  }
+  assert.match(rows[0], /aria-level="1"/);
+  assert.match(rows[1], /aria-level="2"/);
+  assert.match(rows[2], /aria-level="2"/);
+  assert.strictEqual(
+    rows.filter((row) => /tabindex="0"/.test(row)).length,
+    1,
+    'exactly one row holds the tab stop'
+  );
+  assert.match(rows[0], /tabindex="0"/, 'with nothing selected it is the first');
+});
+
+test('the selected row is the one that holds the tab stop', () => {
+  const dump = sampleDump();
+  const rows = ui.renderTree(dump, dump.tree.children[1]).match(/<div class="row[^>]*>/g);
+
+  assert.match(rows[2], /aria-selected="true"/);
+  assert.match(rows[2], /tabindex="0"/);
+  assert.match(rows[0], /tabindex="-1"/);
+  assert.match(rows[0], /aria-selected="false"/);
+});
+
+test('a tree with nothing to show is not a treeitem', () => {
+  const html = ui.renderTree({ tree: null }, null);
+  assert.doesNotMatch(html, /treeitem/);
+  assert.match(html, /role="none"/);
+});
+
+test('the tree is flattened in paint order, with its depth', () => {
+  const rows = ui.treeRows(sampleTree());
+
+  assert.deepStrictEqual(
+    rows.map((row) => [row.node.kind, row.path, row.depth]),
+    [
+      ['Column', '', 0],
+      ['Text', '0', 1],
+      ['Button', '1', 1],
+    ]
+  );
+  assert.deepStrictEqual(ui.treeRows(null), []);
+});
+
+test('the page names what it paints and where the keyboard goes', () => {
+  const html = ui.renderHtml(sampleDump(), null, { nonce: 'abc123' });
+
+  assert.match(html, /<div id="tree" role="tree" aria-label="Widget tree">/);
+  assert.match(html, /<svg id="svg"[^>]*role="img" aria-label="The program's window, 320 by 200 pixels"/);
+  assert.match(html, /<pre id="inspector" role="region" aria-label="Selected widget" aria-live="polite"/);
+  assert.match(html, /\.row:focus-visible \{ outline: 1px solid #7fb2ff/);
+  assert.match(html, /event\.key === 'ArrowDown'/, 'the arrow keys move between rows');
+  assert.match(html, /event\.key === 'Enter'/, 'Enter selects the focused row');
+  assert.match(html, /row\.focus\(\)/, 'the focused row survives a re-render');
 });
 
 test('the page carries the CSP, the nonce and the click handlers', () => {
