@@ -231,10 +231,8 @@ suma        (a: int, b: int): int
 global      let: int
 ```
 
-A class shows its fields and methods, an enum its members with their values, an
-interface its methods, and a function its signature. A file that does not parse
-still shows the declarations that did, which is what an outline of a half-written
-file should be.
+A class shows its fields and methods, a struct its fields, an enum its members
+with their values, an interface its methods, and a function its signature.
 
 Hovering a declared name shows the same information as a signature plus the
 `///` comment above it:
@@ -254,7 +252,49 @@ server is for.
 
 The engine reads the file from disk, so both are of what was last saved; the
 answer is cached against the file's modification time, so typing does not spawn
-the compiler and a save is what refreshes them.
+the compiler and a save is what refreshes them. A file that does not parse has
+no model at all -- `oskel --docs-json` prints the error instead of a partial
+model -- so a broken save leaves the outline and the hover empty until it parses
+again.
+
+## Completion
+
+Two places ask a question the editor cannot answer from the text alone, and both
+are answered from the same model:
+
+- **A type and a dot.** `Caja.` lists the fields and the methods the class
+  declares, `Punto.` the fields of the struct, `Color.` the members of the enum.
+  Inside a class, `self.` is the class the cursor is in, found by the braces
+  around it.
+- **An at sign.** `@` lists the annotations the compiler knows (`@Deprecated`,
+  `@MustUse`, `@Override`, `@Public`, `@Test`) and the `@interface`s the file
+  declares.
+
+Anywhere else the list is the names in scope: what the file declares, and the
+`let`, `var`, `const` and loop names of the function the cursor is in -- a local
+of another function is not offered, and neither is a name starting with `$` or
+`__oskel`.
+
+A function completes with its signature as the detail, its `///` comment as the
+documentation, and a call with a tab stop per parameter:
+
+```
+suma    (a: int, b: int): int        suma(${1:a}, ${2:b})
+ancho   int                          ancho
+doble   (): int                      doble()
+```
+
+The list is filtered by what is being typed, without regard to case. A dot after
+a name the model does not know completes nothing rather than guessing: the
+members of a local variable would need the type checker, which is what the
+language server is for.
+
+What this deliberately does not do is repeat the language's vocabulary. The
+constructs are the snippets' job and the words the lexer knows are the grammar's,
+and both are checked against the engine in CI, so a keyword list copied into a
+completion provider would be a second source of truth that goes stale the first
+time the language grows. Words already in the document, and the language server,
+fill that gap.
 
 ## Editor configuration
 

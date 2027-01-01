@@ -28,6 +28,7 @@ const uiDesign = require('./src/ui-design.js');
 const { SaveGuard } = require('./src/save-guard.js');
 const { LspClient, resolveLspBinary } = require('./src/lsp-client.js');
 const { findDeclarationAt, readDocsModel, wordAt } = require('./src/symbols.js');
+const { completionsAt } = require('./src/completions.js');
 const format = require('./src/format.js');
 const run = require('./src/run.js');
 
@@ -71,6 +72,7 @@ const symbolCache = new Map();
 
 const SYMBOL_KINDS = {
   class: 'Class',
+  struct: 'Struct',
   interface: 'Interface',
   enum: 'Enum',
   function: 'Function',
@@ -78,6 +80,19 @@ const SYMBOL_KINDS = {
   field: 'Field',
   method: 'Method',
   enumMember: 'EnumMember',
+};
+
+const COMPLETION_KINDS = {
+  annotation: 'Interface',
+  class: 'Class',
+  struct: 'Struct',
+  enum: 'Enum',
+  enumMember: 'EnumMember',
+  field: 'Field',
+  function: 'Function',
+  interface: 'Interface',
+  method: 'Method',
+  variable: 'Variable',
 };
 
 function config() {
@@ -354,6 +369,33 @@ function provideHover(document, position) {
     const range = new vscode.Range(position.line, start, position.line, end);
     return new vscode.Hover(new vscode.MarkdownString(markdown), range);
   });
+}
+
+// The completion answers from the same model the outline and the hover use, so a
+// name completes with the signature and the doc the compiler printed for it. The
+// vocabulary of the language is not repeated here: the snippets carry the
+// constructs and the grammar carries the words the lexer knows.
+function toCompletionItem(item) {
+  const kind = COMPLETION_KINDS[item.kind] || 'Text';
+  const completion = new vscode.CompletionItem(item.label, vscode.CompletionItemKind[kind]);
+  if (item.detail) completion.detail = item.detail;
+  completion.sortText = item.sortText;
+  // The signature and the `///` comment, as the hover shows them; a name that is
+  // its own code (a local) has nothing to add.
+  if (item.doc || item.code !== item.label) {
+    const code = ['```oskel', item.code, '```'].join('\n');
+    completion.documentation = new vscode.MarkdownString(item.doc ? `${code}\n\n${item.doc}` : code);
+  }
+  if (item.insertText) completion.insertText = new vscode.SnippetString(item.insertText);
+  return completion;
+}
+
+function provideCompletions(document, position) {
+  return symbolsFor(document).then((symbols) =>
+    completionsAt(symbols, document.getText(), position.line, position.character).map(
+      toCompletionItem
+    )
+  );
 }
 
 // One compiler run for a file the editor does not have to have open. `null`
@@ -879,6 +921,15 @@ function activate(context) {
     ),
 
     vscode.languages.registerHoverProvider({ language: LANGUAGE }, { provideHover }),
+
+    // A dot and an at sign are the two places where a completion is asked for
+    // and cannot be guessed: the members of a type, and an annotation.
+    vscode.languages.registerCompletionItemProvider(
+      { language: LANGUAGE },
+      { provideCompletionItems: provideCompletions },
+      '.',
+      '@'
+    ),
 
     // Opening a file is when the question is asked, and a file that has never
     // been saved in this session would otherwise show nothing at all. The
